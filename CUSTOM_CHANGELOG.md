@@ -1,3 +1,7 @@
+## v3.9.34 — panel session migration
+
+- Include PanelSession in cross-database migration, matching the runtime schema.
+
 ## v3.9.33 — client status audit and session management
 
 - Record status transitions separately from generic settings, including automatic depletion, anomaly actions and request attribution.
