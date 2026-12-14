@@ -29,6 +29,7 @@ export default function ClientHistoryDetails({ details, summary, formatDateTime,
   };
 
   if (data) {
+    if (data.source && data.source !== 'panel_or_api') lines.push({ label: i18n.language.startsWith('fa') ? 'منبع' : 'Source', value: data.source });
     if (data.inboundIds?.length) lines.push({label:t('inbounds'),value:data.inboundIds.map(number).join(', ')});
     if (data.previousTotalBytes !== undefined) add('previousQuota', size(data.previousTotalBytes));
     const total = data.totalBytes ?? data.totalGB;

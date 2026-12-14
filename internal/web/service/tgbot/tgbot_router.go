@@ -1013,7 +1013,7 @@ func (t *Tgbot) answerCallback(callbackQuery *telego.CallbackQuery, isAdmin bool
 				)
 				t.editMessageCallbackTgBot(chatId, callbackQuery.Message.GetMessageID(), inlineKeyboard)
 			case "toggle_enable_c":
-				enabled, needRestart, err := t.clientService.ToggleClientEnableByEmail(&t.inboundService, email)
+				enabled, needRestart, err := t.clientService.WithAudit("ربات تلگرام داخلی پنل").ToggleClientEnableByEmail(&t.inboundService, email)
 				if needRestart {
 					t.xrayService.SetToNeedRestart()
 				}

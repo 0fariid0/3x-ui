@@ -567,7 +567,7 @@ func (s *ClientService) Update(inboundSvc *InboundService, id int, updated model
 				}).Error; err != nil {
 				return err
 			}
-			return recordClientLimitChange(tx, *existing, merged)
+			return recordClientLimitChange(tx, *existing, merged, s.auditSource)
 		}); err != nil {
 			return needRestart, err
 		}

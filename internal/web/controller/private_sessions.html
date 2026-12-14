@@ -1,0 +1,15 @@
+<!doctype html><html dir="rtl" lang="fa"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>نشست‌های مدیریت</title>
+<style>
+body{color:#e6edf7;background:#0b0f16;font:14px/1.9 Tahoma,sans-serif;max-width:980px;margin:4vh auto;padding:0 12px}
+h1{font-size:21px}p,small,details{color:#a7b6cc}article{padding:14px;margin:10px 0;background:#131b27;border:1px solid #253448;border-radius:14px;overflow-wrap:anywhere}
+header,section{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap}header{justify-content:space-between}strong{color:#59e2bc}bdi{color:#8ac4ff}button,a{cursor:pointer;padding:6px 12px;border-radius:8px;font:inherit;background:#38202b;color:#ff98a7;border:1px solid #703447}a{background:#102849;color:#a6d7ff;border-color:#264773;text-decoration:none}
+summary{cursor:pointer}time{display:inline-block;direction:ltr;color:#dde6f4}details{margin-top:5px}
+</style>
+<header><h1>نشست‌های {{.User}} · {{.Count}} فعال</h1><a href="">تازه‌سازی</a></header>
+<p>زمان ایران · نشست فعال یعنی مجوز ورود هنوز معتبر است. آخرین فعالیت با دقت حدود یک دقیقه ثبت می‌شود. در انتها تا ۱۰۰ نشست پایان‌یافته نمایش داده می‌شود.</p>
+{{range $i,$g:=.Groups}}<details {{if eq $i 0}}open{{end}}><summary style="padding:10px;font-size:15px;color:#90bfff">{{.Title}} · {{len .Rows}}</summary>{{range .Rows}}<article><header><bdi dir="ltr">{{.BotLabel}} {{.Browser}} · {{.OS}} · #{{.ID}}</bdi>
+{{if .Current}}<strong>همین نشست</strong>{{else if .Active}}<form method="post"><input type="hidden" name="_csrf" value="{{$.Token}}"><input type="hidden" name="id" value="{{.ID}}"><button>بستن نشست</button></form>{{else}}<small>{{.Reason}}</small>{{end}}</header>
+<section><span>IP ورود: <bdi>{{.IP}}</bdi></span>{{if ne .LastIP .IP}}<span>آخرین IP: <bdi>{{.LastIP}}</bdi></span>{{end}}
+<span>ورود: <time>{{stamp .Started}}</time></span><span>آخرین فعالیت: <time>{{stamp .Seen}}</time></span></section>
+<details><summary>جزئیات اتصال</summary><div dir="ltr">{{.Agent}}</div>اتصال به سرور: <bdi>{{.Peer}}</bdi> · {{if .Ended}}پایان: <time>{{stamp .Ended}}</time>{{else}}اعتبار اولیه تا: <time>{{stamp .Expires}}</time>{{end}}</details></article>{{end}}</details>{{end}}</html>

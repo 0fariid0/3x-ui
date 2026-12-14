@@ -2,6 +2,8 @@ package controller
 
 import (
 	"encoding/json"
+	"fmt"
+	"github.com/mhsanaei/3x-ui/v3/internal/web/session"
 	"strconv"
 	"strings"
 
@@ -265,7 +267,7 @@ func (a *ClientController) create(c *gin.Context) {
 	if needRestart {
 		a.xrayService.SetToNeedRestart()
 	}
-	_ = a.insightService.RecordEvent(payload.Client.Email, "created", "Client created", map[string]any{"inboundIds": payload.InboundIds})
+	_ = a.insightService.RecordEvent(payload.Client.Email, "created", "Client created", map[string]any{"source": requestSource(c), "inboundIds": payload.InboundIds})
 	notifyClientsChanged()
 }
 
@@ -282,7 +284,7 @@ func (a *ClientController) update(c *gin.Context) {
 	}
 	updated := req.Client
 	inboundFilter := parseInboundIdsQuery(c.Query("inboundIds"))
-	needRestart, err := a.clientService.UpdateByEmail(&a.inboundService, email, req.Client, req.LimitHwid, inboundFilter...)
+	needRestart, err := a.audited(c).UpdateByEmail(&a.inboundService, email, req.Client, req.LimitHwid, inboundFilter...)
 	if err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
@@ -295,8 +297,28 @@ func (a *ClientController) update(c *gin.Context) {
 	if updated.Email != email {
 		_ = a.insightService.RenameClientHistory(email, updated.Email)
 	}
-	if previous == nil || (updated.ExpiryTime == previous.ExpiryTime && updated.TotalGB == previous.TotalGB) {
-		_ = a.insightService.RecordEvent(updated.Email, "updated", "Client settings updated", map[string]any{"previousEmail": email, "enable": updated.Enable})
+	if previous != nil {
+		if after, e := a.clientService.GetRecordByEmail(nil, updated.Email); e == nil && after != nil {
+			var fields []string
+			add := func(changed bool, name string) {
+				if changed {
+					fields = append(fields, name)
+				}
+			}
+			add(previous.Email != after.Email, "نام")
+			add(previous.UUID != after.UUID || previous.Password != after.Password || previous.Secret != after.Secret || previous.Auth != after.Auth || previous.SubID != after.SubID || previous.PrivateKey != after.PrivateKey || previous.PublicKey != after.PublicKey || previous.PreSharedKey != after.PreSharedKey, "اطلاعات اتصال")
+			add(previous.LimitIP != after.LimitIP, "محدودیت IP")
+			add(previous.LimitHwid != after.LimitHwid, "محدودیت دستگاه")
+			add(previous.Group != after.Group, "گروه")
+			add(previous.Flow != after.Flow || previous.Security != after.Security || previous.Reverse != after.Reverse, "پروتکل")
+			add(previous.TgID != after.TgID, "تلگرام")
+			add(previous.Comment != after.Comment, "توضیحات")
+			add(previous.DestinationTracking != after.DestinationTracking, "ثبت مقصد")
+			add(previous.Reset != after.Reset || previous.ResetMax != after.ResetMax || previous.ResetDay != after.ResetDay || previous.TrafficReset != after.TrafficReset || previous.TrafficResetDay != after.TrafficResetDay, "تمدید یا بازنشانی")
+			if len(fields) > 0 {
+				_ = a.insightService.RecordEvent(after.Email, "client_fields", strings.Join(fields, "، "), map[string]any{"source": requestSource(c)})
+			}
+		}
 	}
 	notifyClientsChanged()
 }
@@ -336,7 +358,7 @@ func (a *ClientController) attach(c *gin.Context) {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
-	needRestart, err := a.clientService.AttachByEmail(&a.inboundService, email, body.InboundIds)
+	needRestart, err := a.audited(c).AttachByEmail(&a.inboundService, email, body.InboundIds)
 	if err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
@@ -345,7 +367,7 @@ func (a *ClientController) attach(c *gin.Context) {
 	if needRestart {
 		a.xrayService.SetToNeedRestart()
 	}
-	_ = a.insightService.RecordEvent(email, "attached", "Client attached to inbounds", map[string]any{"inboundIds": body.InboundIds})
+	_ = a.insightService.RecordEvent(email, "attached", "Client attached to inbounds", map[string]any{"source": requestSource(c), "inboundIds": body.InboundIds})
 	notifyClientsChanged()
 }
 
@@ -427,7 +449,7 @@ func (a *ClientController) bulkAdjust(c *gin.Context) {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
-	result, needRestart, err := a.clientService.BulkAdjust(&a.inboundService, req.Emails, req.AddDays, req.AddBytes, req.Flow)
+	result, needRestart, err := a.audited(c).BulkAdjust(&a.inboundService, req.Emails, req.AddDays, req.AddBytes, req.Flow)
 	if err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
@@ -458,7 +480,7 @@ func (a *ClientController) bulkAttach(c *gin.Context) {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
-	result, needRestart, err := a.clientService.BulkAttach(&a.inboundService, req.Emails, req.InboundIds)
+	result, needRestart, err := a.audited(c).BulkAttach(&a.inboundService, req.Emails, req.InboundIds)
 	if err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
@@ -467,7 +489,7 @@ func (a *ClientController) bulkAttach(c *gin.Context) {
 	if needRestart {
 		a.xrayService.SetToNeedRestart()
 	}
-	recordClientEvents(&a.insightService, req.Emails, "attached", "Client attached to inbounds", map[string]any{"inboundIds": req.InboundIds})
+	recordClientEvents(&a.insightService, req.Emails, "attached", "Client attached to inbounds", map[string]any{"source": requestSource(c), "inboundIds": req.InboundIds})
 	notifyClientsChanged()
 }
 
@@ -482,7 +504,7 @@ func (a *ClientController) bulkDetach(c *gin.Context) {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
-	result, needRestart, err := a.clientService.BulkDetach(&a.inboundService, req.Emails, req.InboundIds)
+	result, needRestart, err := a.audited(c).BulkDetach(&a.inboundService, req.Emails, req.InboundIds)
 	if err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
@@ -491,7 +513,7 @@ func (a *ClientController) bulkDetach(c *gin.Context) {
 	if needRestart {
 		a.xrayService.SetToNeedRestart()
 	}
-	recordClientEvents(&a.insightService, req.Emails, "detached", "Client detached from inbounds", map[string]any{"inboundIds": req.InboundIds})
+	recordClientEvents(&a.insightService, req.Emails, "detached", "Client detached from inbounds", map[string]any{"source": requestSource(c), "inboundIds": req.InboundIds})
 	notifyClientsChanged()
 }
 
@@ -532,7 +554,7 @@ func (a *ClientController) bulkSetEnable(c *gin.Context, enable bool) {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
-	result, needRestart, err := a.clientService.BulkSetEnable(&a.inboundService, req.Emails, enable)
+	result, needRestart, err := a.audited(c).BulkSetEnable(&a.inboundService, req.Emails, enable)
 	if err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
@@ -541,11 +563,7 @@ func (a *ClientController) bulkSetEnable(c *gin.Context, enable bool) {
 	if needRestart {
 		a.xrayService.SetToNeedRestart()
 	}
-	kind, summary := "enabled", "Client enabled"
-	if !enable {
-		kind, summary = "disabled", "Client disabled"
-	}
-	recordClientEvents(&a.insightService, req.Emails, kind, summary, nil)
+
 	notifyClientsChanged()
 }
 
@@ -565,7 +583,7 @@ func (a *ClientController) bulkCreate(c *gin.Context) {
 		a.xrayService.SetToNeedRestart()
 	}
 	for _, payload := range payloads {
-		_ = a.insightService.RecordEvent(payload.Client.Email, "created", "Client created in bulk", map[string]any{"inboundIds": payload.InboundIds})
+		_ = a.insightService.RecordEvent(payload.Client.Email, "created", "Client created in bulk", map[string]any{"source": requestSource(c), "inboundIds": payload.InboundIds})
 	}
 	notifyClientsChanged()
 }
@@ -637,7 +655,7 @@ func (a *ClientController) delOrphans(c *gin.Context) {
 
 func (a *ClientController) resetTrafficByEmail(c *gin.Context) {
 	email := c.Param("email")
-	needRestart, err := a.clientService.ResetTrafficByEmail(&a.inboundService, email)
+	needRestart, err := a.audited(c).ResetTrafficByEmail(&a.inboundService, email)
 	if err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
@@ -772,7 +790,7 @@ func (a *ClientController) detach(c *gin.Context) {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
-	needRestart, err := a.clientService.DetachByEmailMany(&a.inboundService, email, body.InboundIds)
+	needRestart, err := a.audited(c).DetachByEmailMany(&a.inboundService, email, body.InboundIds)
 	if err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
@@ -781,7 +799,7 @@ func (a *ClientController) detach(c *gin.Context) {
 	if needRestart {
 		a.xrayService.SetToNeedRestart()
 	}
-	_ = a.insightService.RecordEvent(email, "detached", "Client detached from inbounds", map[string]any{"inboundIds": body.InboundIds})
+	_ = a.insightService.RecordEvent(email, "detached", "Client detached from inbounds", map[string]any{"source": requestSource(c), "inboundIds": body.InboundIds})
 	notifyClientsChanged()
 }
 
@@ -795,7 +813,7 @@ func (a *ClientController) bulkResetTraffic(c *gin.Context) {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
-	affected, err := a.clientService.BulkResetTraffic(&a.inboundService, req.Emails)
+	affected, err := a.audited(c).BulkResetTraffic(&a.inboundService, req.Emails)
 	if err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
@@ -803,4 +821,23 @@ func (a *ClientController) bulkResetTraffic(c *gin.Context) {
 	jsonObj(c, gin.H{"affected": affected}, nil)
 	a.xrayService.SetToNeedRestart()
 	notifyClientsChanged()
+}
+
+func (a *ClientController) audited(c *gin.Context) *service.ClientService {
+	return a.clientService.WithAudit(requestSource(c))
+}
+func requestSource(c *gin.Context) string {
+	u := session.GetLoginUser(c)
+	source := "API · " + c.GetString("apiTokenName")
+	if !c.GetBool("api_authed") {
+		source = "نشست #" + strconv.Itoa(c.GetInt("panelSessionID"))
+	}
+	if name := c.GetString("panelBot"); name != "" {
+		source += " · ربات (نام اعلامی): " + name
+	}
+	if u != nil {
+		source += " · " + u.Username
+	}
+	browser, osName := describe(c.Request.UserAgent())
+	return fmt.Sprintf("%.220s · %s · %.60s / %s · %s", source, getRemoteIp(c), browser, osName, c.FullPath())
 }

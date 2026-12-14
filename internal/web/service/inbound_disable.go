@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"time"
 
@@ -168,6 +169,22 @@ func (s *InboundService) disableInvalidClients(tx *gorm.DB, mutationBatch *traff
 			return false, count, nil, result.Error
 		}
 		count += result.RowsAffected
+	}
+	for _, r := range depletedRows {
+		reason := "سقف مصرف تجمیعی"
+		if r.Total > 0 && r.Up+r.Down >= r.Total {
+			reason = "اتمام حجم"
+		}
+		if r.ExpiryTime > 0 && r.ExpiryTime <= now {
+			reason = "انقضای زمان"
+		}
+		event := stateEvent(r.Email, false, fmt.Sprintf("خودکار · %s · مصرف محلی %.2f از %.2f GiB", reason, float64(r.Up+r.Down)/(1<<30), float64(r.Total)/(1<<30)))
+		if r.Total <= 0 {
+			event.Summary = "خودکار · " + reason + " · حجم نامحدود"
+		}
+		if err := tx.Create(&event).Error; err != nil {
+			return false, count, nil, err
+		}
 	}
 
 	if len(depletedEmails) > 0 {

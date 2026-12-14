@@ -1,3 +1,9 @@
+## v3.9.33 — client status audit and session management
+
+- Record status transitions separately from generic settings, including automatic depletion, anomaly actions and request attribution.
+- Add an unlisted owner-only page with per-session revocation, grouped bot logins, and server-side expiry. Existing browsers must log in again.
+- Support optional X-Panel-Bot login labels and named API token attribution without storing raw credentials in events.
+
 ## v3.9.32 — outbound checks on the dashboard
 
 - Test selected Xray outbounds alongside sites with a saved mode for each outbound.

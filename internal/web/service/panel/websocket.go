@@ -37,8 +37,14 @@ func NewWebSocketService(hub *websocket.Hub) *WebSocketService {
 // HandleConnection takes ownership of an upgraded WebSocket connection:
 // registers a new client, starts the read/write pumps, and returns
 // immediately. The connection is closed when both pumps exit.
-func (s *WebSocketService) HandleConnection(conn *ws.Conn, remoteIP string) {
+func (s *WebSocketService) HandleConnection(conn *ws.Conn, remoteIP string, cleanup ...func()) {
+	done := func() {
+		for _, f := range cleanup {
+			f()
+		}
+	}
 	if s == nil || s.hub == nil || conn == nil {
+		done()
 		if conn != nil {
 			conn.Close()
 		}
@@ -50,7 +56,7 @@ func (s *WebSocketService) HandleConnection(conn *ws.Conn, remoteIP string) {
 	logger.Debugf("WebSocket client %s registered from %s", client.ID, remoteIP)
 
 	go s.writePump(client, conn)
-	go s.readPump(client, conn)
+	go func() { defer done(); s.readPump(client, conn) }()
 }
 
 // readPump consumes inbound frames so the gorilla deadline/pong machinery keeps

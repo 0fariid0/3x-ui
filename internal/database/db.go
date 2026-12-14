@@ -94,6 +94,7 @@ func allModels() []any {
 		&model.ClientIPHistory{},
 		&model.ClientInboundHistory{},
 		&model.ClientEvent{},
+		&model.PanelSession{},
 		&model.ClientAnomaly{},
 		&model.ClientDestinationHour{},
 		&model.ClientDestinationCursor{},

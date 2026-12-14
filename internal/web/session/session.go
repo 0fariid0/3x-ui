@@ -31,7 +31,7 @@ func SetLoginUser(c *gin.Context, user *model.User) error {
 	s := sessions.Default(c)
 	s.Set(loginUserKey, user.Id)
 	s.Set(loginEpochKey, user.LoginEpoch)
-	return s.Save()
+	return start(c, user)
 }
 
 func SetAPIAuthUser(c *gin.Context, user *model.User) {
@@ -83,6 +83,9 @@ func GetLoginUser(c *gin.Context) *model.User {
 		if saveErr := s.Save(); saveErr != nil {
 			logger.Warning("session: failed to drop stale epoch:", saveErr)
 		}
+		return nil
+	}
+	if !valid(c, user) {
 		return nil
 	}
 	return user
@@ -161,6 +164,11 @@ func getUserByID(id int) (*model.User, error) {
 
 func ClearSession(c *gin.Context) error {
 	s := sessions.Default(c)
+	if id, ok := sessionUserID(s.Get(loginUserKey)); ok {
+		if err := End(id, Digest(c), "خروج"); err != nil {
+			return err
+		}
+	}
 	s.Clear()
 	cookiePath := c.GetString("base_path")
 	if cookiePath == "" {

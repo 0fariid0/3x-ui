@@ -1,8 +1,10 @@
 package session
 
 import (
+	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
@@ -14,6 +16,12 @@ import (
 
 func TestSetLoginUserStoresOnlyUserID(t *testing.T) {
 	gin.SetMode(gin.TestMode)
+	dir := t.TempDir()
+	t.Setenv("XUI_DB_FOLDER", dir)
+	if err := database.InitDB(filepath.Join(dir, "x-ui.db")); err != nil {
+		t.Fatal(err)
+	}
+	defer database.CloseDB()
 	router := gin.New()
 	router.Use(sessions.Sessions(sessionCookieName, cookie.NewStore([]byte("01234567890123456789012345678901"))))
 	router.GET("/", func(c *gin.Context) {

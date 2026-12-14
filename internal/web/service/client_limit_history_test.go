@@ -275,3 +275,49 @@ func TestLegacyQuotaSnapshotsAndInboundHistoryRemainVisible(t *testing.T) {
 		}
 	}
 }
+
+func TestUnlimitedStatusAudit(t *testing.T) {
+	setupBulkDB(t)
+	s := (&ClientService{}).WithAudit("نشست #42")
+	c := model.Client{Email: "خودم", ID: "aaaaaaaa-0000-4000-8000-000000000001", Enable: true, SubID: "status-sub"}
+	ib := mkInbound(t, 23471, model.VLESS, clientsSettings(t, []model.Client{c}))
+	if err := s.SyncInbound(nil, ib.Id, []model.Client{c}); err != nil {
+		t.Fatal(err)
+	}
+	for _, on := range []bool{false, false, true} {
+		c.Enable = on
+		if _, err := s.UpdateByEmail(&InboundService{}, c.Email, c, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	events := limitHistory(t, c.Email)
+	if len(events) != 2 || events[0].Kind != "disabled" || events[1].Kind != "enabled" || events[0].Summary != "نشست #42" {
+		t.Fatalf("events: %+v", events)
+	}
+}
+
+func TestAutomaticDisableAudit(t *testing.T) {
+	setupBulkDB(t)
+	db := database.GetDB()
+	for _, r := range []xray.ClientTraffic{{Email: "expired", Enable: true, ExpiryTime: 1}, {Email: "quota", Enable: true, Total: 1, Up: 2}, {Email: "unlimited", Enable: true, Up: 500}} {
+		if err := db.Create(&r).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := db.Transaction(func(tx *gorm.DB) error {
+			_, _, _, err := (&InboundService{}).disableInvalidClients(tx, &trafficMutationBatch{})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, email := range []string{"expired", "quota"} {
+		if ev := limitHistory(t, email); len(ev) != 1 || ev[0].Kind != "disabled" {
+			t.Fatalf("%s: %+v", email, ev)
+		}
+	}
+	if len(limitHistory(t, "unlimited")) != 0 {
+		t.Fatal("unlimited client disabled")
+	}
+}

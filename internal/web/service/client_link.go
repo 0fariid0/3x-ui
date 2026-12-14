@@ -160,7 +160,13 @@ func (s *ClientService) SyncInbound(tx *gorm.DB, inboundId int, clients []model.
 		if err := tx.Save(row).Error; err != nil {
 			return err
 		}
-		if err := recordClientLimitChange(tx, before, *row); err != nil {
+		if before.Enable != row.Enable {
+			event := stateEvent(row.Email, row.Enable, s.auditSource)
+			if err := tx.Create(&event).Error; err != nil {
+				return err
+			}
+		}
+		if err := recordClientLimitChange(tx, before, *row, s.auditSource); err != nil {
 			return err
 		}
 		if err := tx.Model(&model.ClientRecord{}).

@@ -321,7 +321,7 @@ func (s *InboundService) adjustTraffics(tx *gorm.DB, dbClientTraffics []*xray.Cl
 				logger.Warning("AddClientTraffic sync clients: GetClients failed", gcErr)
 				continue
 			}
-			if syncErr := s.clientService.SyncInbound(tx, ib.Id, cs); syncErr != nil {
+			if syncErr := s.clientService.WithAudit("سیستم · چرخه مصرف و تمدید").SyncInbound(tx, ib.Id, cs); syncErr != nil {
 				logger.Warning("AddClientTraffic sync clients: SyncInbound failed", syncErr)
 			}
 		}
@@ -520,7 +520,7 @@ func (s *InboundService) autoRenewClients(tx *gorm.DB, mutationBatch *trafficMut
 			logger.Warning("autoRenewClients sync clients: GetClients failed", gcErr)
 			continue
 		}
-		if syncErr := s.clientService.SyncInbound(tx, ib.Id, cs); syncErr != nil {
+		if syncErr := s.clientService.WithAudit("سیستم · چرخه مصرف و تمدید").SyncInbound(tx, ib.Id, cs); syncErr != nil {
 			logger.Warning("autoRenewClients sync clients: SyncInbound failed", syncErr)
 		}
 	}

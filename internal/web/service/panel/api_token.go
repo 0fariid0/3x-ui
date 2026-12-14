@@ -114,20 +114,27 @@ func (s *ApiTokenService) SetEnabled(id int, enabled bool) error {
 // value is hashed before a constant-time compare per row keeps a remote
 // attacker from timing the comparison byte-by-byte.
 func (s *ApiTokenService) Match(presented string) bool {
+	_, ok := s.MatchName(presented)
+	return ok
+}
+
+func (s *ApiTokenService) MatchName(presented string) (string, bool) {
 	if presented == "" {
-		return false
+		return "", false
 	}
 	db := database.GetDB()
 	var rows []*model.ApiToken
 	if err := db.Model(model.ApiToken{}).Where("enabled = ?", true).Find(&rows).Error; err != nil {
-		return false
+		return "", false
 	}
 	presentedHash := []byte(crypto.HashTokenSHA256(presented))
+	name := ""
 	matched := false
 	for _, r := range rows {
 		if subtle.ConstantTimeCompare([]byte(r.Token), presentedHash) == 1 {
+			name = r.Name
 			matched = true
 		}
 	}
-	return matched
+	return name, matched
 }

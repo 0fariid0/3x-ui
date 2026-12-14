@@ -1482,6 +1482,16 @@ func (s *ClientService) BulkSetEnable(inboundSvc *InboundService, emails []strin
 		now := time.Now().UnixMilli()
 		if err := runSerializedTx(func(tx *gorm.DB) error {
 			for _, batch := range chunkStrings(successEmails, sqlInChunk) {
+				var changed []string
+				if e := tx.Model(&model.ClientRecord{}).Where("email IN ? AND enable <> ?", batch, enable).Pluck("email", &changed).Error; e != nil {
+					return e
+				}
+				for _, email := range changed {
+					event := stateEvent(email, enable, s.auditSource)
+					if e := tx.Create(&event).Error; e != nil {
+						return e
+					}
+				}
 				if e := tx.Model(xray.ClientTraffic{}).Where("email IN ?", batch).Update("enable", enable).Error; e != nil {
 					return e
 				}

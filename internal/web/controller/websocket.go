@@ -75,5 +75,6 @@ func (w *WebSocketController) HandleWebSocket(c *gin.Context) {
 		return
 	}
 
-	w.service.HandleConnection(conn, getRemoteIp(c))
+	release := session.Track(c, func() { _ = conn.Close() })
+	w.service.HandleConnection(conn, getRemoteIp(c), release)
 }

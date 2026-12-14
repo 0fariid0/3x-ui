@@ -52,7 +52,7 @@ func recordClientTrafficResets(tx *gorm.DB, emails []string) error {
 	return nil
 }
 
-func recordClientLimitChange(tx *gorm.DB, previous, current model.ClientRecord) error {
+func recordClientLimitChange(tx *gorm.DB, previous, current model.ClientRecord, actor ...string) error {
 	if previous.TotalGB == current.TotalGB && previous.ExpiryTime == current.ExpiryTime {
 		return nil
 	}
@@ -60,6 +60,9 @@ func recordClientLimitChange(tx *gorm.DB, previous, current model.ClientRecord) 
 		Version: 1, Source: "panel_or_api", PreviousEmail: previous.Email,
 		PreviousTotal: previous.TotalGB, Total: current.TotalGB, AddedBytes: current.TotalGB - previous.TotalGB,
 		PreviousExpiry: previous.ExpiryTime, Expiry: current.ExpiryTime,
+	}
+	if len(actor) > 0 && actor[0] != "" {
+		change.Source = actor[0]
 	}
 	kind := "limits_changed"
 	summary := "Client quota or expiry changed"
@@ -82,4 +85,20 @@ func recordClientLimitChange(tx *gorm.DB, previous, current model.ClientRecord) 
 	return tx.Create(&model.ClientEvent{
 		Email: current.Email, Kind: kind, Summary: summary, Details: string(details), CreatedAt: time.Now().UnixMilli(),
 	}).Error
+}
+
+// WithAudit returns a request-local copy. Never attach request data to a shared controller.
+func (s ClientService) WithAudit(source string) *ClientService {
+	s.auditSource = source
+	return &s
+}
+func stateEvent(email string, enabled bool, source string) model.ClientEvent {
+	kind := "disabled"
+	if enabled {
+		kind = "enabled"
+	}
+	if source == "" {
+		source = "همگام‌سازی داخلی اینباند"
+	}
+	return model.ClientEvent{Email: email, Kind: kind, Summary: source, CreatedAt: time.Now().UnixMilli()}
 }
