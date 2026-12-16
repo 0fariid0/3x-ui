@@ -1,3 +1,9 @@
+## v3.9.36 — HWID visibility and slot accounting
+
+- Keep the 32 most recent passive device fingerprints for successful unlimited subscription updates with X-HWID. Passive devices do not occupy limited slots.
+- Enforce limits for raw JSON and Clash downloads. Preserve device details across partial updates and preserve the configured limit when API updates omit it.
+- Show refreshable device lists, effective shared limits, errors and separate usage counts in the client info and edit dialogs.
+
 ## v3.9.35 — bundled subscription themes, recovery and diagnostics
 
 - Bundle ten themes from https://github.com/0fariid0/NeoTemplate. Default to neo-smart-usage with connection status and Persian last visit in Tehran time. Keep custom paths and classic SPA available.

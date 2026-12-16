@@ -276,15 +276,22 @@ func (a *ClientController) update(c *gin.Context) {
 	previous, _ := a.clientService.GetRecordByEmail(nil, email)
 	var req struct {
 		model.Client
-		LimitHwid int `json:"limitHwid"`
+		LimitHwid *int `json:"limitHwid"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
+	if req.LimitHwid == nil {
+		if previous == nil {
+			jsonMsg(c, "", fmt.Errorf("client not found"))
+			return
+		}
+		req.LimitHwid = &previous.LimitHwid
+	}
 	updated := req.Client
 	inboundFilter := parseInboundIdsQuery(c.Query("inboundIds"))
-	needRestart, err := a.audited(c).UpdateByEmail(&a.inboundService, email, req.Client, req.LimitHwid, inboundFilter...)
+	needRestart, err := a.audited(c).UpdateByEmail(&a.inboundService, email, req.Client, *req.LimitHwid, inboundFilter...)
 	if err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
@@ -709,6 +716,11 @@ func (a *ClientController) clearIps(c *gin.Context) {
 }
 
 func (a *ClientController) getHwids(c *gin.Context) {
+	if c.Query("details") == "1" {
+		info, err := a.clientService.HwidDetails(c.Param("email"))
+		jsonObj(c, info, err)
+		return
+	}
 	infos, err := a.clientService.ListClientHwids(c.Param("email"))
 	jsonObj(c, infos, err)
 }

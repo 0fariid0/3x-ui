@@ -985,6 +985,7 @@ type ClientInbound struct {
 func (ClientInbound) TableName() string { return "client_inbounds" }
 
 type ClientHwid struct {
+	Observed    bool   `json:"observed" gorm:"not null;default:false"`
 	Id          int    `json:"id" gorm:"primaryKey;autoIncrement"`
 	SubID       string `json:"subId" gorm:"column:sub_id;not null;index;uniqueIndex:idx_client_hwids_sub_hash,priority:1"`
 	HwidHash    string `json:"-" gorm:"column:hwid_hash;size:64;not null;uniqueIndex:idx_client_hwids_sub_hash,priority:2"`

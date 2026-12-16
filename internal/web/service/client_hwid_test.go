@@ -224,3 +224,28 @@ func TestClientHwidGateSharedSubIdUsesMaxLimit(t *testing.T) {
 		t.Fatalf("missing HWID should be denied: %+v", res)
 	}
 }
+
+func TestHwidDetailsRefresh(t *testing.T) {
+	initClientHwidTestDB(t)
+	s := &ClientService{}
+	rec := seedHwidClient(t, 0)
+	for _, req := range []HwidRequest{{Hwid: "device-one", DeviceModel: "Phone"}, {Hwid: "device-one"}} {
+		if err := s.ObserveHwid(rec.SubID, req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	info, err := s.HwidDetails(rec.Email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := info["devices"].([]ClientHwidInfo)
+	if len(rows) != 1 || !rows[0].Observed || rows[0].DeviceModel != "Phone" {
+		t.Fatal(rows)
+	}
+	if err := s.DeleteClientHwid(rec.Email, rows[0].Id); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := s.ListClientHwids(rec.Email); err != nil || len(rows) != 0 {
+		t.Fatal(rows, err)
+	}
+}

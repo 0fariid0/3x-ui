@@ -25,11 +25,11 @@ import dayjs from 'dayjs';
 import type { Dayjs } from 'dayjs';
 import { FormProvider, useForm, useWatch, useFieldArray } from 'react-hook-form';
 
-import { HttpUtil, IntlUtil, RandomUtil, Wireguard } from '@/utils';
+import { HttpUtil, RandomUtil, Wireguard } from '@/utils';
 import { formatInboundLabel } from '@/lib/inbounds/label';
 import { generateMtprotoSecret } from '@/lib/xray/inbound-defaults';
 import { normalizeClientIps, type ClientIpInfo } from '@/lib/clients/ip-log';
-import { useDatepicker } from '@/hooks/useDatepicker';
+import { usePanelDateTime } from '@/hooks/usePanelDateTime';
 import { useClientHwids } from '@/hooks/useClientHwids';
 import { DateTimePicker, SelectAllClearButtons } from '@/components/form';
 import { FormField } from '@/components/form/rhf';
@@ -239,7 +239,9 @@ export default function ClientFormModal({
   const [subscriptionLinkOptions, setSubscriptionLinkOptions] = useState<SubscriptionLinkOption[]>([]);
   const [disabledSubscriptionLinkKeys, setDisabledSubscriptionLinkKeys] = useState<Set<string>>(new Set());
   const [subscriptionLinksLoading, setSubscriptionLinksLoading] = useState(false);
+  const [hwidsModalOpen, setHwidsModalOpen] = useState(false);
   const {
+    hwidsError, activeLimit, hasSub,
     clientHwids,
     hwidsLoading,
     hwidsClearing,
@@ -247,11 +249,11 @@ export default function ClientFormModal({
     loadHwids,
     clearHwids,
     deleteHwid,
-  } = useClientHwids(client?.email);
-  const [hwidsModalOpen, setHwidsModalOpen] = useState(false);
-  const { datepicker } = useDatepicker();
+  } = useClientHwids(client?.email, open && isEdit, hwidsModalOpen);
+
+  const { formatDateTime } = usePanelDateTime();
   const hwidDateLabel = (ts: number) =>
-    !ts || ts <= 0 ? '-' : IntlUtil.formatDate(ts, datepicker);
+    !ts || ts <= 0 ? '-' : formatDateTime(ts);
   const fail2ban = useFail2banStatusQuery();
   const limitIpDisabled = !fail2ban.usable;
   const limitIpNotice = getLimitIpNotice(fail2ban, t);
@@ -312,7 +314,6 @@ export default function ClientFormModal({
       }
       methods.reset(seed);
       void loadIps();
-      void loadHwids();
     } else {
       const wgKeypair = Wireguard.generateKeypair();
       methods.reset({
@@ -551,7 +552,7 @@ export default function ClientFormModal({
 
   function openHwidsModal() {
     setHwidsModalOpen(true);
-    if (clientHwids.length === 0) void loadHwids();
+    loadHwids();
   }
 
   function close() {
@@ -802,7 +803,7 @@ reset: Number(values.reset) || 0,
                               {isEdit && (
                                 <Tooltip title={t('pages.clients.hwidLog')}>
                                   <Button aria-label={t('pages.clients.hwidLog')} icon={<EyeOutlined />} loading={hwidsLoading} onClick={openHwidsModal}>
-                                    {clientHwids.length > 0 ? clientHwids.length : ''}
+                                    {hwidsError ? '!' : hwidsLoading ? '…' : clientHwids.length}
                                   </Button>
                                 </Tooltip>
                               )}
@@ -1242,7 +1243,8 @@ reset: Number(values.reset) || 0,
         email={client?.email}
         zIndex={CLIENT_IP_LOG_MODAL_Z_INDEX}
         hwids={clientHwids}
-        limitHwid={limitHwid}
+        hasSub={hasSub} error={hwidsError}
+        limitHwid={activeLimit}
         loading={hwidsLoading}
         clearing={hwidsClearing}
         deletingId={deletingHwidId}

@@ -110,7 +110,9 @@ export default function ClientInfoModal({
   const [ipsLoading, setIpsLoading] = useState(false);
   const [ipsClearing, setIpsClearing] = useState(false);
   const [ipsModalOpen, setIpsModalOpen] = useState(false);
+  const [hwidsModalOpen, setHwidsModalOpen] = useState(false);
   const {
+    hwidsError, activeLimit, hasSub,
     clientHwids,
     hwidsLoading,
     hwidsClearing,
@@ -118,9 +120,8 @@ export default function ClientInfoModal({
     loadHwids,
     clearHwids,
     deleteHwid,
-    resetHwids,
-  } = useClientHwids(client?.email);
-  const [hwidsModalOpen, setHwidsModalOpen] = useState(false);
+  } = useClientHwids(client?.email, open, hwidsModalOpen);
+
   const [downloadingFormat, setDownloadingFormat] = useState<keyof typeof SUBSCRIPTION_DOWNLOAD_NAMES | null>(null);
   const [subscriptionAgents, setSubscriptionAgents] = useState<SubscriptionAgent[]>([]);
 
@@ -130,7 +131,6 @@ export default function ClientInfoModal({
       setClientIps([]);
       setSubscriptionAgents([]);
       setIpsModalOpen(false);
-      resetHwids();
       setHwidsModalOpen(false);
       return;
     }
@@ -144,7 +144,7 @@ export default function ClientInfoModal({
       setLinks(msg?.success && Array.isArray(msg.obj) ? msg.obj : []);
     })();
     return () => { cancelled = true; };
-  }, [open, client?.subId, resetHwids]);
+  }, [open, client?.subId]);
 
   useEffect(() => {
     if (!open || !client?.email) {
@@ -249,7 +249,7 @@ export default function ClientInfoModal({
 
   function openHwidsModal() {
     setHwidsModalOpen(true);
-    if (clientHwids.length === 0) void loadHwids();
+    loadHwids();
   }
 
   return (
@@ -406,7 +406,7 @@ export default function ClientInfoModal({
                       loading={hwidsLoading}
                       onClick={openHwidsModal}
                     >
-                      {clientHwids.length > 0 ? clientHwids.length : ''}
+                      {hwidsError ? '!' : hwidsLoading ? '…' : clientHwids.length}
                     </Button>
                   </td>
                 </tr>
@@ -670,7 +670,8 @@ export default function ClientInfoModal({
         open={hwidsModalOpen}
         email={client?.email}
         hwids={clientHwids}
-        limitHwid={client?.limitHwid}
+        hasSub={hasSub} error={hwidsError}
+        limitHwid={activeLimit}
         loading={hwidsLoading}
         clearing={hwidsClearing}
         deletingId={deletingHwidId}

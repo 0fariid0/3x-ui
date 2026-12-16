@@ -47,6 +47,7 @@ const (
 )
 
 type ClientHwidInfo struct {
+	Observed    bool   `json:"observed"`
 	Id          int    `json:"id"`
 	FirstSeen   int64  `json:"firstSeen"`
 	LastSeen    int64  `json:"lastSeen"`
@@ -124,7 +125,7 @@ func (s *ClientService) EnforceHwidForSubID(subID string, req HwidRequest) (Hwid
 	}
 	hwidHash := hashHwid(req.Hwid)
 
-	err = db.Transaction(func(tx *gorm.DB) error {
+	err = runSerializedTx(func(tx *gorm.DB) error {
 		limit, err := effectiveHwidLimitForSubID(tx, subID)
 		if err != nil {
 			return err
@@ -135,38 +136,26 @@ func (s *ClientService) EnforceHwidForSubID(subID string, req HwidRequest) (Hwid
 		}
 		res.Active = true
 		res.Limit = limit
-		now := time.Now().UnixMilli()
 		var existing model.ClientHwid
-		err = tx.Where("sub_id = ? AND hwid_hash = ?", subID, hwidHash).First(&existing).Error
-		if err == nil {
-			if err := tx.Model(&model.ClientHwid{}).Where("id = ?", existing.Id).Updates(map[string]any{
-				"last_seen": now, "user_agent": req.UserAgent, "device_os": req.DeviceOS, "os_version": req.OsVersion, "device_model": req.DeviceModel,
-			}).Error; err != nil {
-				return err
-			}
-			var count int64
-			if err := tx.Model(&model.ClientHwid{}).Where("sub_id = ?", subID).Count(&count).Error; err != nil {
-				return err
-			}
-			res.Allowed = true
-			res.Registered = int(count)
-			res.LimitReached = count >= int64(limit)
-			return nil
-		}
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return err
+		findErr := tx.Where("sub_id = ? AND hwid_hash = ?", subID, hwidHash).First(&existing).Error
+		if findErr != nil && !errors.Is(findErr, gorm.ErrRecordNotFound) {
+			return findErr
 		}
 		var count int64
-		if err := tx.Model(&model.ClientHwid{}).Where("sub_id = ?", subID).Count(&count).Error; err != nil {
+		if err := tx.Model(&model.ClientHwid{}).Where("sub_id = ? AND observed = ?", subID, false).Count(&count).Error; err != nil {
 			return err
 		}
 		res.Registered = int(count)
-		if count >= int64(limit) {
+		res.LimitReached = count >= int64(limit)
+		if findErr == nil && !existing.Observed {
+			res.Allowed = true
+			return storeHwid(tx, subID, hwidHash, existing, req, false)
+		}
+		if res.LimitReached {
 			res.MaxDevicesReached = true
-			res.LimitReached = true
 			return nil
 		}
-		if err := tx.Create(&model.ClientHwid{SubID: subID, HwidHash: hwidHash, FirstSeen: now, LastSeen: now, UserAgent: req.UserAgent, DeviceOS: req.DeviceOS, OsVersion: req.OsVersion, DeviceModel: req.DeviceModel}).Error; err != nil {
+		if err := storeHwid(tx, subID, hwidHash, existing, req, false); err != nil {
 			return err
 		}
 		res.Allowed = true
@@ -205,7 +194,7 @@ func (s *ClientService) HwidSlotStatusForSubID(subID string) (status HwidSlotSta
 	}
 
 	var registered int64
-	if err := db.Model(&model.ClientHwid{}).Where("sub_id = ?", subID).Count(&registered).Error; err != nil {
+	if err := db.Model(&model.ClientHwid{}).Where("sub_id = ? AND observed = ?", subID, false).Count(&registered).Error; err != nil {
 		return status, false, err
 	}
 	status.Active = true
@@ -225,6 +214,9 @@ func (s *ClientService) ListClientHwids(email string) ([]ClientHwidInfo, error) 
 	if subID == "" {
 		return nil, nil
 	}
+	return listSubHwids(subID)
+}
+func listSubHwids(subID string) ([]ClientHwidInfo, error) {
 	var rows []model.ClientHwid
 	if err := database.GetDB().
 		Where("sub_id = ?", subID).
@@ -236,7 +228,7 @@ func (s *ClientService) ListClientHwids(email string) ([]ClientHwidInfo, error) 
 	out := make([]ClientHwidInfo, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, ClientHwidInfo{
-			Id:          r.Id,
+			Id: r.Id, Observed: r.Observed,
 			FirstSeen:   r.FirstSeen,
 			LastSeen:    r.LastSeen,
 			UserAgent:   r.UserAgent,
@@ -314,7 +306,7 @@ func trimClientHwidsForSubID(tx *gorm.DB, subID string, limit int) error {
 	}
 	var keep []int
 	if err := tx.Model(&model.ClientHwid{}).
-		Where("sub_id = ?", subID).
+		Where("sub_id = ? AND observed = ?", subID, false).
 		Order("last_seen DESC").
 		Order("id DESC").
 		Limit(limit).
@@ -322,9 +314,9 @@ func trimClientHwidsForSubID(tx *gorm.DB, subID string, limit int) error {
 		return err
 	}
 	if len(keep) == 0 {
-		return tx.Where("sub_id = ?", subID).Delete(&model.ClientHwid{}).Error
+		return tx.Where("sub_id = ? AND observed = ?", subID, false).Delete(&model.ClientHwid{}).Error
 	}
-	return tx.Where("sub_id = ? AND id NOT IN ?", subID, keep).Delete(&model.ClientHwid{}).Error
+	return tx.Where("sub_id = ? AND observed = ? AND id NOT IN ?", subID, false, keep).Delete(&model.ClientHwid{}).Error
 }
 
 func clearClientHwidsBySubIDTx(tx *gorm.DB, subIDs ...string) error {
@@ -350,4 +342,73 @@ func clearClientHwidsBySubIDTx(tx *gorm.DB, subIDs ...string) error {
 		}
 	}
 	return nil
+}
+
+// A successful unlimited fetch can supply an ID without reserving a future slot.
+// Bound the passive list independently; never evict a registered device.
+func (s *ClientService) ObserveHwid(subID string, req HwidRequest) error {
+	req = normalizeHwidRequest(req)
+	subID = strings.TrimSpace(subID)
+	if subID == "" || len(req.Hwid) < minHwidLength {
+		return nil
+	}
+	return runSerializedTx(func(tx *gorm.DB) error {
+		var active int64
+		if err := tx.Model(&model.ClientRecord{}).Where("sub_id=? AND enable=?", subID, true).Count(&active).Error; err != nil || active == 0 {
+			return err
+		}
+		if limit, err := effectiveHwidLimitForSubID(tx, subID); err != nil || limit > 0 {
+			return err
+		}
+		hash := hashHwid(req.Hwid)
+		var row model.ClientHwid
+		err := tx.Where("sub_id=? AND hwid_hash=?", subID, hash).First(&row).Error
+		if err == nil {
+			return storeHwid(tx, subID, hash, row, req, row.Observed)
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		var old []int
+		if err := tx.Model(&model.ClientHwid{}).Where("sub_id=? AND observed=?", subID, true).Order("last_seen DESC, id DESC").Offset(31).Limit(32).Pluck("id", &old).Error; err != nil {
+			return err
+		}
+		if len(old) > 0 {
+			if err := tx.Where("sub_id=? AND observed=? AND id IN ?", subID, true, old).Delete(&model.ClientHwid{}).Error; err != nil {
+				return err
+			}
+		}
+		return storeHwid(tx, subID, hash, row, req, true)
+	})
+}
+
+func storeHwid(tx *gorm.DB, subID, hash string, row model.ClientHwid, req HwidRequest, observed bool) error {
+	now := time.Now().UnixMilli()
+	if row.Id == 0 {
+		return tx.Create(&model.ClientHwid{SubID: subID, HwidHash: hash, FirstSeen: now, LastSeen: now, Observed: observed, UserAgent: req.UserAgent, DeviceOS: req.DeviceOS, OsVersion: req.OsVersion, DeviceModel: req.DeviceModel}).Error
+	}
+	fields := map[string]any{"last_seen": now, "observed": observed}
+	for key, value := range map[string]string{"user_agent": req.UserAgent, "device_os": req.DeviceOS, "os_version": req.OsVersion, "device_model": req.DeviceModel} {
+		if value != "" {
+			fields[key] = value
+		}
+	}
+	return tx.Model(&row).Updates(fields).Error
+}
+
+func (s *ClientService) HwidDetails(email string) (map[string]any, error) {
+	rec, err := s.GetRecordByEmail(nil, email)
+	if err != nil {
+		return nil, err
+	}
+	subID := strings.TrimSpace(rec.SubID)
+	if subID == "" {
+		return map[string]any{"hasSub": false, "limit": 0, "devices": []ClientHwidInfo{}}, nil
+	}
+	limit, err := effectiveHwidLimitForSubID(database.GetDB(), subID)
+	if err != nil {
+		return nil, err
+	}
+	devices, err := listSubHwids(subID)
+	return map[string]any{"hasSub": true, "limit": limit, "devices": devices}, err
 }

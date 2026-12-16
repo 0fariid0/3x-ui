@@ -10,6 +10,8 @@ interface ClientHwidListModalProps {
   hwids: ClientHwidInfo[];
   limitHwid?: number;
   loading: boolean;
+  error: boolean;
+  hasSub: boolean;
   clearing: boolean;
   deletingId: number | null;
   formatDate: (ts: number) => string;
@@ -27,7 +29,7 @@ export default function ClientHwidListModal({
   zIndex,
   hwids,
   limitHwid = 0,
-  loading,
+  loading, error, hasSub,
   clearing,
   deletingId,
   formatDate,
@@ -36,8 +38,10 @@ export default function ClientHwidListModal({
   onDelete,
   onClose,
 }: ClientHwidListModalProps) {
-  const { t } = useTranslation();
-  const remaining = limitHwid > 0 ? Math.max(limitHwid - hwids.length, 0) : null;
+  const { t, i18n } = useTranslation();
+  const fa = i18n.language.startsWith('fa');
+  const used = hwids.filter(row => !row.observed).length;
+  const remaining = limitHwid > 0 ? Math.max(limitHwid - used, 0) : null;
 
   return (
     <Modal
@@ -58,7 +62,7 @@ export default function ClientHwidListModal({
           okText={t('delete')}
           cancelText={t('cancel')}
         >
-          <Button danger loading={clearing} disabled={hwids.length === 0}>
+          <Button danger loading={clearing} disabled={error || loading || hwids.length === 0 || deletingId !== null}>
             {t('pages.clients.clearAll')}
           </Button>
         </Popconfirm>,
@@ -67,13 +71,22 @@ export default function ClientHwidListModal({
         </Button>,
       ]}
     >
+      {error ? <Tag color="red">{fa ? 'دریافت دستگاه‌ها ناموفق بود؛ تازه‌سازی کنید.' : 'Device list unavailable. Refresh to retry.'}</Tag>
+        : loading ? <Tag>…</Tag>
+        : !hasSub ? <Tag color="orange">{fa ? 'شناسه اشتراک تنظیم نشده است' : 'Missing subscription ID'}</Tag>
+        : <>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
         <Tag>{t('pages.clients.limitHwid')}: {limitHwid > 0 ? limitHwid : '∞'}</Tag>
-        <Tag>{t('pages.clients.hwidLog')}: {hwids.length}</Tag>
+        <Tag color="blue">{t('pages.clients.hwidLog')}: {hwids.length}</Tag>
+        {limitHwid > 0 && <Tag color="cyan">{fa ? 'اشغال‌شده' : 'Used'}: {used}</Tag>}
         <Tag color={remaining === 0 ? 'red' : 'green'}>
           {t('pages.clients.remaining')}: {remaining ?? '∞'}
         </Tag>
       </div>
+      <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
+        {fa ? 'فقط برنامه‌ای که موقع به‌روزرسانی اشتراک X-HWID بفرستد اینجا ثبت می‌شود. اتصال مستقیم یا بازدید صفحه کافی نیست.' : 'Only subscription updates with X-HWID identify devices. Direct connections and page views do not.'}
+        {' '}{fa ? 'در حالت نامحدود ۳۲ شناسهٔ اخیر برای نمایش نگه داشته می‌شود و سهمیه نمی‌گیرد.' : 'Up to 32 recent observations do not reserve slots.'}
+      </Typography.Paragraph>
       {hwids.length > 0 ? (
         <div style={{ maxHeight: 360, overflowY: 'auto' }}>
           {hwids.map((entry) => (
@@ -88,7 +101,8 @@ export default function ClientHwidListModal({
               }}
             >
               <div style={{ flex: 1, minWidth: 0 }}>
-                <Typography.Text strong>
+                {entry.observed && <Tag color="blue">{fa ? 'بدون سهمیه' : 'Observed'}</Tag>}
+                <Typography.Text strong style={{ overflowWrap: 'anywhere' }}>
                   {entry.deviceModel || entry.userAgent || t('pages.clients.hwidDevice')}
                 </Typography.Text>
                 <br />
@@ -133,7 +147,7 @@ export default function ClientHwidListModal({
                   size="small"
                   aria-label={t('pages.clients.deleteHwid')}
                   icon={<DeleteOutlined />}
-                  loading={deletingId === entry.id}
+                  disabled={clearing || deletingId !== null} loading={deletingId === entry.id}
                 />
               </Popconfirm>
             </div>
@@ -142,6 +156,7 @@ export default function ClientHwidListModal({
       ) : (
         <Tag>{t('pages.clients.noHwids')}</Tag>
       )}
+      </>}
     </Modal>
   );
 }

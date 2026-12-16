@@ -197,3 +197,32 @@ func TestSubscriptionHwidGateSkipsHtmlInfoPage(t *testing.T) {
 		t.Fatalf("HTML sub page should not be HWID-gated: %#v", rec.Header())
 	}
 }
+
+func TestHwidPassiveAndLimitedDownloads(t *testing.T) {
+	router, sub := initHwidSubRouter(t, 0)
+	path := "/sub/" + sub
+	for _, id := range []string{"", "first-device", "first-device", "second-device"} {
+		if r := requestSub(t, router, http.MethodGet, path, id, ""); r.Code != 200 || r.Header().Get("X-Hwid-Active") != "" {
+			t.Fatalf("unlimited %d", r.Code)
+		}
+	}
+	db := database.GetDB()
+	var n int64
+	if err := db.Model(&model.ClientHwid{}).Where("sub_id=? AND observed=?", sub, true).Count(&n).Error; err != nil || n != 2 {
+		t.Fatalf("passive rows: %d %v", n, err)
+	}
+	if err := db.Model(&model.ClientRecord{}).Where("sub_id=?", sub).Update("limit_hwid", 1).Error; err != nil {
+		t.Fatal(err)
+	}
+	assertHwidStatus(t, requestSub(t, router, http.MethodGet, path+"/hwid-status", "", ""), true, 1, 0, 1, false)
+	for _, format := range []string{"json", "clash"} {
+		u := "/" + format + "/" + sub + "?view=raw"
+		if r := requestSub(t, router, http.MethodGet, u, "first-device", ""); r.Code != 200 {
+			t.Fatalf("promotion: %d", r.Code)
+		}
+		if r := requestSub(t, router, http.MethodGet, u, "second-device", ""); r.Code != 404 || r.Header().Get("X-Hwid-Max-Devices-Reached") != "true" {
+			t.Fatalf("full: %d", r.Code)
+		}
+	}
+	assertHwidStatus(t, requestSub(t, router, http.MethodGet, path+"/hwid-status", "", ""), true, 1, 1, 0, true)
+}
