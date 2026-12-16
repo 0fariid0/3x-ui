@@ -182,8 +182,12 @@ export default function SubscriptionGeneralTab({ allSetting, updateSetting }: Su
                 </>
               )}
             >
-              <Input value={allSetting.subThemeDir} placeholder="/etc/3x-ui/sub_templates/my-theme/"
-                onChange={(e) => updateSetting({ subThemeDir: e.target.value })} />
+              <div style={{width:'100%',minWidth:0}}>
+              <Select style={{width:'100%'}} value={!allSetting.subThemeDir?'builtin:neo-smart-usage':allSetting.subThemeDir.startsWith('builtin:')?allSetting.subThemeDir:'custom'}
+                options={[...['neo-dashboard', 'neo-default', 'neo-eclipse', 'neo-glass', 'neo-minimal', 'neo-smart', 'neo-smart-usage', 'neo-smart-usage-ip', 'neo-subinfo', 'neo-vibrant'].map(name=>({label:name,value:'builtin:'+name})),{label:'قالب اصلی پنل',value:'builtin:classic'},{label:'مسیر سفارشی',value:'custom'}]}
+                onChange={v=>updateSetting({subThemeDir:v==='custom'?'/etc/3x-ui/sub_templates/':v})}/>
+              {!!allSetting.subThemeDir && !allSetting.subThemeDir.startsWith('builtin:') && <Input value={allSetting.subThemeDir} placeholder="/etc/3x-ui/sub_templates/my-theme/"
+                onChange={(e) => updateSetting({ subThemeDir: e.target.value })} />}</div>
             </SettingListItem>
           </>
         ),

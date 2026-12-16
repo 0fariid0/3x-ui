@@ -21,6 +21,7 @@ type OutboundProbeTarget struct {
 }
 
 type OutboundProbeResult struct {
+	Egress *outbound.TestEgressResult `json:"egress,omitempty"`
 	OutboundProbeTarget
 	At            int64         `json:"at"`
 	Ping          SiteProbePath `json:"ping"`
@@ -196,6 +197,7 @@ func testDashboardOutbounds(targets []OutboundProbeTarget, config json.RawMessag
 			results[i].At = time.Now().UnixMilli()
 			results[i].Ping = path
 			results[i].EffectiveMode = answer.Mode
+			results[i].Egress = answer.Egress
 		}
 	}
 	return results

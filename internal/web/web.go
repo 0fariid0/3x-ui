@@ -372,6 +372,7 @@ func (s *Server) startTask(restartXray bool, loc *time.Location) {
 	if s.relayLightMode {
 		healthCadence = "@every 5s"
 	}
+	_, _ = s.cron.AddFunc("@hourly", service.PurgeTrash)
 	_, _ = s.cron.AddJob(healthCadence, job.NewCheckXrayRunningJob(&s.xrayService, &s.settingService).WithRelayMode(s.relayLightMode))
 	_, _ = s.cron.AddFunc(cadenceXrayRestart, func() {
 		s.xrayService.ApplyPendingRestart()

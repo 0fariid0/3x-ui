@@ -1,3 +1,4 @@
+import {preflight} from '@/components/PanelChecks';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Button, Modal, Switch, Tag } from 'antd';
@@ -80,10 +81,11 @@ export default function PanelUpdateModal({
     }
   }
 
-  function updatePanel() {
+  async function updatePanel() {
+    const report=await preflight();
     modal.confirm({
       title: t('pages.index.panelUpdateDialog'),
-      content: t('pages.index.panelUpdateDialogDesc').replace('#version#', info.latestVersion || ''),
+      content: <div>{t('pages.index.panelUpdateDialogDesc').replace('#version#', info.latestVersion || '')}<p dir="rtl">{report}</p></div>,
       okText: t('confirm'),
       cancelText: t('cancel'),
       onOk: async () => {

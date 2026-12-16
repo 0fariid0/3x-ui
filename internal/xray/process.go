@@ -805,6 +805,7 @@ func (p *process) waitForCommand(cmd *exec.Cmd, done chan struct{}) {
 	}
 
 	logger.Error("Failure in running xray-core:", err)
+	noteExit(cmd.Process.Pid, err.Error())
 	p.setExitErr(err)
 	if OnCrash != nil {
 		OnCrash(err)

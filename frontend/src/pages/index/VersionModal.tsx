@@ -1,3 +1,4 @@
+import {preflight} from '@/components/PanelChecks';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Button, Collapse, Modal, Radio, Spin, Tag, Tooltip } from 'antd';
@@ -51,10 +52,11 @@ export default function VersionModal({ open, status, onClose, onBusy }: VersionM
     if (open) fetchVersions();
   }, [open, fetchVersions]);
 
-  function switchXrayVersion(version: string) {
+  async function switchXrayVersion(version: string) {
+    const report=await preflight();
     modal.confirm({
       title: t('pages.index.xraySwitchVersionDialog'),
-      content: t('pages.index.xraySwitchVersionDialogDesc').replace('#version#', version),
+      content: <div>{t('pages.index.xraySwitchVersionDialogDesc').replace('#version#', version)}<p dir="rtl">{report}</p></div>,
       okText: t('confirm'),
       cancelText: t('cancel'),
       onOk: async () => {

@@ -639,6 +639,10 @@ func (s *ClientService) Delete(inboundSvc *InboundService, id int, keepTraffic b
 	if err != nil {
 		return false, err
 	}
+	trash, err := snapshots([]int{id})
+	if err != nil {
+		return false, err
+	}
 	tombstoneClientEmail(existing.Email)
 
 	inboundIds, err := s.GetInboundIdsForRecord(id)
@@ -725,6 +729,9 @@ func (s *ClientService) Delete(inboundSvc *InboundService, id int, keepTraffic b
 			if err := tx.Where("email = ?", existing.Email).Delete(&model.NodeClientTraffic{}).Error; err != nil {
 				return err
 			}
+		}
+		if e := saveDeleted(tx, trash, []int{id}); e != nil {
+			return e
 		}
 		return tx.Delete(&model.ClientRecord{}, id).Error
 	}); err != nil {

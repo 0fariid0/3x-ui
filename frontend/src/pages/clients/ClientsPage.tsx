@@ -1,3 +1,4 @@
+import PanelChecks from '@/components/PanelChecks';
 import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
@@ -1200,7 +1201,7 @@ export default function ClientsPage() {
                       size="small"
                       hoverable
                       title={
-                        <div className="card-toolbar">
+                        <div className="card-toolbar"><PanelChecks mode="trash" refresh={onRefreshClick}/><PanelChecks mode="accounts" refresh={onRefreshClick}/>
                           {selectedRowKeys.length === 0 ? (
                             <Button type="primary" icon={<PlusOutlined />} onClick={onAdd} aria-label={t('pages.clients.addClients')}>
                               {!isMobile && t('pages.clients.addClients')}

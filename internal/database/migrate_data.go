@@ -68,6 +68,7 @@ func migrationModels() []any {
 		&model.ClientInboundHistory{},
 		&model.ClientEvent{},
 		&model.PanelSession{},
+		&model.ClientTrash{},
 		&model.ClientAnomaly{},
 		&model.ClientDestinationHour{},
 		&model.ClientDestinationCursor{},

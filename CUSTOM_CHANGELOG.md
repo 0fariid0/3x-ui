@@ -1,3 +1,10 @@
+## v3.9.35 — bundled subscription themes, recovery and diagnostics
+
+- Bundle ten themes from https://github.com/0fariid0/NeoTemplate. Default to neo-smart-usage with connection status and Persian last visit in Tehran time. Keep custom paths and classic SPA available.
+- Retain client snapshots for seven days after single/bulk removal; restore credentials, traffic and inbound links with conflict checks.
+- Add on-demand account and local core comparison, routing overlap hints, last unexpected exit and Linux OOM detection.
+- Distinguish probe failures and show available HTTP egress metadata. Validate current config and test downloaded Xray before stopping the active core.
+
 ## v3.9.34 — panel session migration
 
 - Include PanelSession in cross-database migration, matching the runtime schema.

@@ -559,7 +559,11 @@ func (a *SUBController) serveSubPage(c *gin.Context, basePath string, page PageD
 	// instead of the default SPA. We render into a buffer first so a template
 	// that fails mid-execution can't leave a partially-written (corrupt)
 	// response — on any error we log and fall through to the default page.
-	if themeDir, _ := a.settingService.GetSubThemeDir(); themeDir != "" {
+	themeDir, _ := a.settingService.GetSubThemeDir()
+	if themeDir == "" {
+		themeDir = "builtin:neo-smart-usage"
+	}
+	if themeDir != "builtin:classic" {
 		if tmpl, err := a.loadSubTemplate(themeDir); err != nil {
 			logger.Error("sub: custom template parse failed, using default page:", err)
 		} else if tmpl == nil {
@@ -709,6 +713,9 @@ func setNoCacheHeaders(c *gin.Context) {
 // template file — the caller should fall back to the default page. A non-nil
 // error means a template file exists but failed to parse.
 func (a *SUBController) loadSubTemplate(themeDir string) (*template.Template, error) {
+	if strings.HasPrefix(themeDir, "builtin:") {
+		return bundledTheme(strings.TrimPrefix(themeDir, "builtin:"))
+	}
 	info, err := os.Stat(themeDir)
 	if err != nil || !info.IsDir() {
 		return nil, nil

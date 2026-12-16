@@ -52,6 +52,7 @@ func NewServerController(g *gin.RouterGroup) *ServerController {
 func (a *ServerController) initRouter(g *gin.RouterGroup) {
 	g.GET("/status", a.status)
 	g.GET("/siteProbes", a.getSiteProbes)
+	g.POST("/diagnose/:action", diagnose)
 	g.POST("/siteProbes/save", a.saveSiteProbes)
 	g.POST("/siteProbes/run", a.runSiteProbes)
 	g.GET("/siteProbes/outboundOptions", a.getOutboundProbeOptions)

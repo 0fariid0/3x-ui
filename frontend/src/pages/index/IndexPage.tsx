@@ -1,3 +1,4 @@
+import PanelChecks from '@/components/PanelChecks';
 import { lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
@@ -233,7 +234,7 @@ export default function IndexPage() {
                   )}
 
                   {!status.relayLightMode && <ClientOverviewCard />}
-                  <SiteProbeCard />
+                  <SiteProbeCard /><div><PanelChecks mode="incident"/></div>
 
                   {status.relayLightMode ? (
                     <Alert showIcon type="info" title={t('pages.settings.relayLightMode')}

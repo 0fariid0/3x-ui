@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -208,15 +209,21 @@ type probeDialContext func(context.Context, string, string) (net.Conn, error)
 
 // Use the live core and its existing rules. The temporary SOCKS inbound is
 // loopback-only and authenticated with a fresh random password each run.
-func openSiteProbeRoute() (probeDialContext, func(), error) {
+type probeDecision struct {
+	api     *xray.XrayAPI
+	tag     string
+	blocked map[string]bool
+}
+
+func openSiteProbeRoute(decision *probeDecision) (probeDialContext, func(), error) {
 	process := currentXrayProcess()
 	if process == nil || !process.IsRunning() {
 		return nil, nil, errors.New("Xray unavailable")
 	}
-	return openSiteProbeRouteAt(process.GetAPIPort())
+	return openSiteProbeRouteAt(process.GetAPIPort(), decision)
 }
 
-func openSiteProbeRouteAt(apiPort int) (probeDialContext, func(), error) {
+func openSiteProbeRouteAt(apiPort int, decision ...*probeDecision) (probeDialContext, func(), error) {
 	var api xray.XrayAPI
 	if err := api.Init(apiPort); err != nil {
 		return nil, nil, err
@@ -263,6 +270,24 @@ func openSiteProbeRouteAt(apiPort int) (probeDialContext, func(), error) {
 		closeRoute()
 		return nil, nil, err
 	}
+	if len(decision) > 0 {
+		if p := currentXrayProcess(); p != nil {
+			if config := p.GetConfig(); config != nil {
+				var outs []struct{ Tag, Protocol string }
+				if json.Unmarshal(config.OutboundConfigs, &outs) == nil {
+					d := decision[0]
+					d.api = &api
+					d.tag = tag
+					d.blocked = map[string]bool{}
+					for _, o := range outs {
+						if o.Protocol == "blackhole" {
+							d.blocked[o.Tag] = true
+						}
+					}
+				}
+			}
+		}
+	}
 	return dialer.(proxy.ContextDialer).DialContext, closeRoute, nil
 }
 
@@ -286,6 +311,9 @@ func probeHTTP(ctx context.Context, address, ip string, dial probeDialContext) S
 	req.Header.Set("User-Agent", "Fara-Site-Check/1.0")
 	resp, err := client.Do(req)
 	if err != nil {
+		if strings.Contains(err.Error(), "tls:") || strings.Contains(err.Error(), "x509:") {
+			return SiteProbePath{Status: "tls"}
+		}
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return SiteProbePath{Status: "timeout"}
 		}
@@ -299,7 +327,7 @@ func probeHTTP(ctx context.Context, address, ip string, dial probeDialContext) S
 	return SiteProbePath{Status: status, Code: resp.StatusCode, Delay: max(1, time.Since(start).Milliseconds())}
 }
 
-func checkSiteProbe(ctx context.Context, target SiteProbeTarget, route probeDialContext) SiteProbeResult {
+func checkSiteProbe(ctx context.Context, target SiteProbeTarget, route probeDialContext, d *probeDecision) SiteProbeResult {
 	result := SiteProbeResult{URL: target.URL, At: time.Now().UnixMilli()}
 	u, _ := url.Parse(target.URL)
 	dnsCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
@@ -331,6 +359,19 @@ func checkSiteProbe(ctx context.Context, target SiteProbeTarget, route probeDial
 	ctx, stop := context.WithTimeout(ctx, 6*time.Second)
 	defer stop()
 	result.Ping = probeHTTP(ctx, target.URL, chosen.String(), route)
+	if (result.Ping.Status == "failed" || result.Ping.Status == "timeout") && len(d.blocked) > 0 {
+		port, proto := 443, "tls"
+		if u.Scheme == "http" {
+			port, proto = 80, "http"
+		}
+		if u.Port() != "" {
+			port, _ = strconv.Atoi(u.Port())
+		}
+		match, e := d.api.TestRoute(xray.RouteTestRequest{Domain: u.Hostname(), IP: chosen.String(), InboundTag: d.tag, Port: port, Protocol: proto})
+		if e == nil && match != nil && match.Matched && d.blocked[match.OutboundTag] {
+			result.Ping.Status = "blocked"
+		}
+	}
 	return result
 }
 
@@ -383,7 +424,8 @@ func (s *SettingService) StartSiteProbes(onlyURL string, includeOutbounds bool) 
 func (s *SettingService) runSiteProbes(targets []SiteProbeTarget) {
 	ctx, stop := context.WithTimeout(context.Background(), 50*time.Second)
 	defer stop()
-	route, closeRoute, err := openSiteProbeRoute()
+	var decision probeDecision
+	route, closeRoute, err := openSiteProbeRoute(&decision)
 	if err == nil {
 		defer closeRoute()
 	} else {
@@ -395,7 +437,7 @@ func (s *SettingService) runSiteProbes(targets []SiteProbeTarget) {
 		limit <- struct{}{}
 		workers.Go(func() {
 			defer func() { <-limit }()
-			result := checkSiteProbe(ctx, target, route)
+			result := checkSiteProbe(ctx, target, route, &decision)
 			siteProbes.Lock()
 			defer siteProbes.Unlock()
 			if siteProbes.results == nil || len(siteProbes.results) >= 4*maxSiteProbes {

@@ -1099,11 +1099,6 @@ func (s *ServerService) UpdateXray(version string) error {
 		return fmt.Errorf("xray version %q is not in the fetched release list", version)
 	}
 
-	// 1. Stop xray before doing anything
-	if err := s.StopXrayService(); err != nil {
-		logger.Warning("failed to stop xray before update:", err)
-	}
-
 	// 2. Download the zip
 	zipFileName, err := s.downloadXRay(version)
 	if err != nil {
@@ -1136,7 +1131,7 @@ func (s *ServerService) UpdateXray(version string) error {
 		if err := os.MkdirAll(filepath.Dir(fileName), 0o755); err != nil {
 			return err
 		}
-		tmpFile, err := os.CreateTemp(filepath.Dir(fileName), ".xray-*")
+		tmpFile, err := os.CreateTemp(filepath.Dir(fileName), ".xray-*"+filepath.Ext(fileName))
 		if err != nil {
 			return err
 		}
@@ -1160,6 +1155,14 @@ func (s *ServerService) UpdateXray(version string) error {
 		}
 		if err := tmpFile.Close(); err != nil {
 			return err
+		}
+		if err := ValidateCore(tmpPath); err != nil {
+			return fmt.Errorf("Xray candidate config test failed; current core preserved: %w", err)
+		}
+		if s.xrayService.IsXrayRunning() {
+			if err := s.StopXrayService(); err != nil {
+				return err
+			}
 		}
 		if runtime.GOOS == "windows" {
 			_ = os.Remove(fileName)

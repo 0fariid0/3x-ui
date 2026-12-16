@@ -11,11 +11,11 @@ import { usePanelDateTime } from '@/hooks/usePanelDateTime';
 import './SiteProbeCard.css';
 
 type Target = { url: string; name: string; starred: boolean };
-type Path = { status: 'ok' | 'http' | 'failed' | 'timeout' | 'dns' | 'private' | 'unavailable'; code?: number; delay?: number };
+type Path = { status: 'blocked' | 'tls' | 'ok' | 'http' | 'failed' | 'timeout' | 'dns' | 'private' | 'unavailable'; code?: number; delay?: number };
 type Result = { url: string; at: number; ping: Path };
 type Mode = 'tcp' | 'http' | 'real';
 type OutboundTarget = { tag: string; mode: Mode };
-type OutboundResult = OutboundTarget & { at: number; ping: Path; effectiveMode?: Mode };
+type OutboundResult = OutboundTarget & { at: number; ping: Path; egress?:{ipv4?:string;ipv6?:string;country?:string}; effectiveMode?: Mode };
 type OutboundOption = { tag: string; protocol: string };
 type View = { targets: Target[]; results: Result[]; running: boolean; outboundTargets: OutboundTarget[]; outboundResults: OutboundResult[] };
 const key = ['overview', 'site-probes'] as const;
@@ -24,6 +24,9 @@ const api = '/panel/api/server/siteProbes';
 function Word({ path, fa }: { path?: Path; fa: boolean }) {
   const state = path?.status ?? 'idle';
   const text = state === 'ok' ? `${path?.delay} ms`
+    : state === 'blocked' ? (fa?'مسدود در مسیر':'Blocked by route')
+    : state === 'tls' ? 'TLS'
+    : state === 'http' && [401,403,429,451].includes(path?.code??0) ? (fa?'محدود · ':'Restricted · ')+path?.code
     : state === 'http' ? `HTTP ${path?.code}`
     : state === 'timeout' ? (fa ? 'مهلت تمام شد' : 'Timeout')
     : state === 'dns' ? 'DNS'
@@ -134,7 +137,7 @@ export default function SiteProbeCard() {
           {outbounds.map(target => {
             const result = outboundResults.get(target.tag);
             return <div className="site-probe-chip site-probe-chip--outbound" key={target.tag}
-              title={`${l('خروجی', 'Outbound')} · ${modeLabel(result?.effectiveMode ?? target.mode)}`}>
+              title={`${result?.egress?.country??""} ${result?.egress?.ipv4??result?.egress?.ipv6??""} ${l('خروجی', 'Outbound')} · ${modeLabel(result?.effectiveMode ?? target.mode)}`}>
               <bdi className="site-probe-name">{target.tag}</bdi>
               <Word path={result?.ping} fa={fa} />
             </div>;
@@ -212,7 +215,7 @@ export default function SiteProbeCard() {
           </div>
           <section className="site-probe-outbound-settings" aria-label={l('خروجی‌های تست', 'Outbound checks')}>
             <strong>{l('خروجی‌ها', 'Outbounds')}</strong>
-            <p>{l('«تست همه» هر خروجی را با روش انتخاب‌شده بررسی می‌کند. برای خروجی‌های UDP، حالت TCP به HTTP تغییر می‌کند.',
+            <p>{l('برای نمایش IP و کشور، HTTP را انتخاب کن. «تست همه» هر خروجی را با روش انتخاب‌شده بررسی می‌کند. برای خروجی‌های UDP، حالت TCP به HTTP تغییر می‌کند.',
               'Test all uses the saved mode for each outbound. TCP falls back to HTTP for UDP outbounds.')}</p>
             <div className="site-probe-outbound-add">
               <Select aria-label={l('انتخاب خروجی', 'Select outbound')} value={outboundTag}
@@ -239,6 +242,7 @@ export default function SiteProbeCard() {
                       disabled={pending} value={target.mode} options={[...modeOptions]}
                       onChange={e => updateOutbounds(outbounds.map(row => row.tag === target.tag ? { ...row, mode: e.target.value as Mode } : row))} />
                     <Word path={result?.ping} fa={fa} />
+                    {result?.egress && <bdi dir="ltr" style={{color:'#479bf5',overflowWrap:'anywhere'}}>{[result.egress.country,result.egress.ipv4,result.egress.ipv6].filter(Boolean).join(' · ')}</bdi>}
                     {result?.effectiveMode && result.effectiveMode !== target.mode &&
                       <small title={l('روش اجراشده', 'Actual test mode')}>{modeLabel(result.effectiveMode)}</small>}
                     <Button type="text" size="small" danger icon={<DeleteOutlined />} disabled={pending}
