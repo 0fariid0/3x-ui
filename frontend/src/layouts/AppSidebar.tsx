@@ -104,7 +104,7 @@ function ThemeCycleButton({ id, isDark, isUltra, onCycle, ariaLabel }: {
 }
 
 export default function AppSidebar() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { isDark, isUltra, toggleTheme, toggleUltra } = useTheme();
   const navigate = useNavigate();
   const { pathname, hash } = useLocation();
@@ -155,6 +155,7 @@ export default function AppSidebar() {
     const children: NonNullable<MenuProps['items']> = [
       { key: '/settings#general', icon: <SettingOutlined />, label: t('pages.settings.panelSettings') },
       { key: '/settings#ip-blocking', icon: <SafetyOutlined />, label: t('pages.settings.ipBlocking.title') },
+      { key: '/settings#local-traffic', icon: <ClusterOutlined />, label: i18n.language.startsWith('fa') ? 'ترافیک IPهای لوکال' : 'Local IP traffic' },
       { key: '/settings#security', icon: <SafetyOutlined />, label: t('pages.settings.securitySettings') },
       { key: '/settings#telegram', icon: <MessageOutlined />, label: t('pages.settings.TGBotSettings') },
       { key: '/settings#email', icon: <MailOutlined />, label: t('pages.settings.emailSettings') },
@@ -164,7 +165,7 @@ export default function AppSidebar() {
       children.push({ key: '/settings#subscription-formats', icon: <CodeOutlined />, label: 'Sub Formats' });
     }
     return children;
-  }, [t, showSubFormats]);
+  }, [t, showSubFormats, i18n.language]);
 
   const xrayChildren = useMemo<NonNullable<MenuProps['items']>>(() => [
     { key: '/xray#basic', icon: <SettingOutlined />, label: t('pages.xray.basicTemplate') },

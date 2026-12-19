@@ -23,6 +23,7 @@ func controlClientIP(req *structpb.Struct)(*structpb.Struct,error){
  f:=req.GetFields();op:=f["action"].GetStringValue();email:=f["email"].GetStringValue();ip:=f["ip"].GetStringValue();closed:=0
  if len(email)>255||len(ip)>128{return nil,fmt.Errorf("invalid target")}
  switch op {
+ case "local-traffic": return structpb.NewStruct(sessiongate.LocalReport())
  case "status":
  case "site-probe-direct":
   return structpb.NewStruct(map[string]interface{}{"supported":true})

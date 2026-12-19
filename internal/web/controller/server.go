@@ -51,6 +51,8 @@ func NewServerController(g *gin.RouterGroup) *ServerController {
 // initRouter sets up the routes for server status, Xray management, and utility endpoints.
 func (a *ServerController) initRouter(g *gin.RouterGroup) {
 	g.GET("/status", a.status)
+	g.GET("/localTraffic", a.localTraffic)
+	g.POST("/localTraffic/name", a.saveLocalName)
 	g.GET("/siteProbes", a.getSiteProbes)
 	g.POST("/diagnose/:action", diagnose)
 	g.POST("/siteProbes/save", a.saveSiteProbes)

@@ -1,3 +1,8 @@
+## v3.9.38 — local IP traffic
+
+- Settings: name private source IPs and monitor distinct connected accounts, upload/download rates, peak, volume and average over one or five minutes.
+- Fara core keeps up to 60 five-second samples for 512 private addresses in memory. Idle meters expire after five minutes. Names persist independently.
+
 ## v3.9.37 — site probe recovery
 
 - Retry temporary listener setup once using the current core and API port. Surface setup failures in the dashboard and warning log.

@@ -24,14 +24,21 @@ try:
  s=s.replace('"github.com/xtls/xray-core/common"','"github.com/xtls/xray-core/common"\n "github.com/xtls/xray-core/app/stats/sessiongate"',1)
  for function in ['Dispatch(ctx context.Context, destination net.Destination) (*transport.Link, error)', 'DispatchLink(ctx context.Context, destination net.Destination, outbound *transport.Link) error']:
   needle='func (d *DefaultDispatcher) '+function+' {';assert s.count(needle)==1;s=s.replace(needle,needle+'\n if !relayMode {ctx=sessiongate.WithStream(ctx)}')
+ needle='if p.Stats.UserUplink {'
+ assert s.count(needle)==2
+ s=s.replace(needle,'meter,releaseMeter:=sessiongate.TrackLocal(user.Email,sessionInbound.Source.Address.String())\n '+needle)
+ assert s.count('Counter: c,')==3 and s.count('.Counter = c\n')==1
+ for up in ['true','false','false']:
+  s=s.replace('Counter: c,','Counter: countLocal(c,meter,'+up+'),',1)
+ s=s.replace('.Counter = c\n','.Counter = countLocal(c,meter,true)\n')
  old='''if p.Stats.UserOnline {
 			trackOnlineIP(ctx, d.stats, user.Email, sessionInbound.Source.Address.String())
 		}'''
- assert s.count(old)==1;s=s.replace(old,'trackClientIP(ctx,d.stats,user.Email,sessionInbound.Source.Address.String(),inboundLink,p.Stats.UserOnline)')
+ assert s.count(old)==1;s=s.replace(old,'trackClientIP(ctx,d.stats,user.Email,sessionInbound.Source.Address.String(),inboundLink,p.Stats.UserOnline,releaseMeter)')
  old='''if p.Stats.UserOnline {
 			trackOnlineIP(ctx, statsManager, user.Email, sessionInbound.Source.Address.String())
 		}'''
- assert s.count(old)==1;s=s.replace(old,'trackClientIP(ctx,statsManager,user.Email,sessionInbound.Source.Address.String(),link,p.Stats.UserOnline)');p.write_text(s)
+ assert s.count(old)==1;s=s.replace(old,'trackClientIP(ctx,statsManager,user.Email,sessionInbound.Source.Address.String(),link,p.Stats.UserOnline,releaseMeter)');p.write_text(s)
  p=src/'app/dispatcher/default.go';s=p.read_text()
  needle='type DefaultDispatcher struct {'
  assert s.count(needle)==1;s=s.replace(needle,needle+'\n siteProbeDirect func() (outbound.Handler,error)')
@@ -93,6 +100,6 @@ try:
  else:
   output=Path(sys.argv[1]).resolve();output.parent.mkdir(parents=True,exist_ok=True)
   shutil.copyfile(src/'LICENSE',output.parent/'LICENSE.xray')
-  (output.parent/'CORE_SOURCE.txt').write_text('Xray core '+version+'\n'+meta['Sum']+'\nSource: https://github.com/XTLS/Xray-core/tree/5ca6f4b7d4dc\nFara modifications: https://github.com/0fariid0/3x-ui/tree/v3.9.37/tools/core-overlay\nShared gate source: https://github.com/0fariid0/3x-ui/tree/v3.9.37/internal/util/sessiongate\n')
-  subprocess.run([go,'build','-trimpath','-ldflags=-s -w -X github.com/xtls/xray-core/core.build=Fara-3.9.37','-o',str(output),'./main'],cwd=src,env=env,check=True)
+  (output.parent/'CORE_SOURCE.txt').write_text('Xray core '+version+'\n'+meta['Sum']+'\nSource: https://github.com/XTLS/Xray-core/tree/5ca6f4b7d4dc\nFara modifications: https://github.com/0fariid0/3x-ui/tree/v3.9.38/tools/core-overlay\nShared gate source: https://github.com/0fariid0/3x-ui/tree/v3.9.38/internal/util/sessiongate\n')
+  subprocess.run([go,'build','-trimpath','-ldflags=-s -w -X github.com/xtls/xray-core/core.build=Fara-3.9.38','-o',str(output),'./main'],cwd=src,env=env,check=True)
 finally:shutil.rmtree(work)

@@ -55,7 +55,10 @@ func (w *gateWriter) Interrupt()   { common.Interrupt(w.Writer); w.done() }
 
 // Track only the authenticated stream. Closing these links never closes the
 // shared listener, a different account, or the same account's other source IP.
-func trackClientIP(ctx context.Context, sm stats.Manager, email, ip string, link *transport.Link, trackOnline bool) {
+func trackClientIP(ctx context.Context, sm stats.Manager, email, ip string, link *transport.Link, trackOnline bool, releaseMeter ...func()) {
+	if len(releaseMeter) > 0 && releaseMeter[0] != nil && relayMode {
+		context.AfterFunc(ctx, releaseMeter[0])
+	}
 	if relayMode {
 		if trackOnline {
 			// Count live streams under one constant per account. No client
@@ -80,6 +83,9 @@ func trackClientIP(ctx context.Context, sm stats.Manager, email, ip string, link
 	readDone, writeDone := false, false
 	finish := func() {
 		once.Do(func() {
+			if len(releaseMeter) > 0 && releaseMeter[0] != nil {
+				releaseMeter[0]()
+			}
 			if om != nil {
 				om.RemoveIP(ip)
 			}
@@ -153,4 +159,21 @@ func trackClientIP(ctx context.Context, sm stats.Manager, email, ip string, link
 	if alreadyEnded {
 		stopFunc()
 	}
+}
+
+type localCounter struct {
+	stats.Counter
+	meter *sessiongate.LocalMeter
+	up    bool
+}
+
+func (c *localCounter) Add(n int64) int64 {
+	c.meter.AddBytes(c.up, n)
+	return c.Counter.Add(n)
+}
+func countLocal(c stats.Counter, m *sessiongate.LocalMeter, up bool) stats.Counter {
+	if m == nil {
+		return c
+	}
+	return &localCounter{c, m, up}
 }
