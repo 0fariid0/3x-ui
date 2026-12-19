@@ -21,6 +21,8 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/util/netsafe"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 	"golang.org/x/net/proxy"
+	"google.golang.org/grpc/codes"
+	grpcstatus "google.golang.org/grpc/status"
 )
 
 const siteProbeKey = "dashboardSiteProbes"
@@ -210,33 +212,52 @@ type probeDialContext func(context.Context, string, string) (net.Conn, error)
 // Use the live core and its existing rules. The temporary SOCKS inbound is
 // loopback-only and authenticated with a fresh random password each run.
 type probeDecision struct {
+	failure string
+
 	api     *xray.XrayAPI
 	tag     string
 	blocked map[string]bool
 }
 
+type probeOutbound struct{ Tag, Protocol string }
+
 func openSiteProbeRoute(decision *probeDecision) (probeDialContext, func(), error) {
 	process := currentXrayProcess()
+	decision.failure = "coreDown"
 	if process == nil || !process.IsRunning() {
-		return nil, nil, errors.New("Xray unavailable")
+		return nil, nil, errors.New("Xray not running")
 	}
-	return openSiteProbeRouteAt(process.GetAPIPort(), decision)
+	var outs []probeOutbound
+	if config := process.GetConfig(); config != nil {
+		if err := json.Unmarshal(config.OutboundConfigs, &outs); err != nil {
+			outs = nil
+		}
+	}
+	return openProbeInbound(process.GetAPIPort(), outs, decision)
 }
 
-func openSiteProbeRouteAt(apiPort int, decision ...*probeDecision) (probeDialContext, func(), error) {
+func openProbeInbound(apiPort int, outs []probeOutbound, d *probeDecision) (probeDialContext, func(), error) {
+	d.failure = "coreAPI"
 	var api xray.XrayAPI
 	if err := api.Init(apiPort); err != nil {
 		return nil, nil, err
 	}
-	// A stock or older Xray core would use its default outbound on no
-	// match, which would silently produce the wrong test result.
-	ctx, stop := context.WithTimeout(context.Background(), 4*time.Second)
-	capability, err := api.ClientIPControl(ctx, "site-probe-direct", "", "", 0)
-	stop()
-	if supported, _ := capability["supported"].(bool); err != nil || !supported {
-		api.Close()
-		return nil, nil, errors.New("site probe requires the current Fara Xray core")
+	// With freedom first, unmatched traffic already goes direct. The standard
+	// HandlerService is enough; keep all matches inside the running dispatcher.
+	if len(outs) == 0 || outs[0].Protocol != "freedom" {
+		ctx, stop := context.WithTimeout(context.Background(), 4*time.Second)
+		capability, err := api.ClientIPControl(ctx, "site-probe-direct", "", "", 0)
+		stop()
+		if supported, _ := capability["supported"].(bool); err != nil || !supported {
+			api.Close()
+			if err != nil && grpcstatus.Code(err) != codes.Unimplemented && !strings.Contains(err.Error(), "invalid action") {
+				return nil, nil, fmt.Errorf("Xray capability RPC: %w", err)
+			}
+			d.failure = "coreVersion"
+			return nil, nil, errors.New("non-direct default requires Fara site-probe-direct support")
+		}
 	}
+	d.failure = "probeInbound"
 	var seed [24]byte
 	if _, err := rand.Read(seed[:]); err != nil {
 		api.Close()
@@ -270,22 +291,13 @@ func openSiteProbeRouteAt(apiPort int, decision ...*probeDecision) (probeDialCon
 		closeRoute()
 		return nil, nil, err
 	}
-	if len(decision) > 0 {
-		if p := currentXrayProcess(); p != nil {
-			if config := p.GetConfig(); config != nil {
-				var outs []struct{ Tag, Protocol string }
-				if json.Unmarshal(config.OutboundConfigs, &outs) == nil {
-					d := decision[0]
-					d.api = &api
-					d.tag = tag
-					d.blocked = map[string]bool{}
-					for _, o := range outs {
-						if o.Protocol == "blackhole" {
-							d.blocked[o.Tag] = true
-						}
-					}
-				}
-			}
+	d.api = &api
+	d.tag = tag
+	d.failure = ""
+	d.blocked = map[string]bool{}
+	for _, o := range outs {
+		if o.Protocol == "blackhole" {
+			d.blocked[o.Tag] = true
 		}
 	}
 	return dialer.(proxy.ContextDialer).DialContext, closeRoute, nil
@@ -329,6 +341,10 @@ func probeHTTP(ctx context.Context, address, ip string, dial probeDialContext) S
 
 func checkSiteProbe(ctx context.Context, target SiteProbeTarget, route probeDialContext, d *probeDecision) SiteProbeResult {
 	result := SiteProbeResult{URL: target.URL, At: time.Now().UnixMilli()}
+	if route == nil {
+		result.Ping.Status = d.failure
+		return result
+	}
 	u, _ := url.Parse(target.URL)
 	dnsCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	ips, err := net.DefaultResolver.LookupIP(dnsCtx, "ip", u.Hostname())
@@ -351,10 +367,6 @@ func checkSiteProbe(ctx context.Context, target SiteProbeTarget, route probeDial
 			chosen = ip
 			break
 		}
-	}
-	if route == nil {
-		result.Ping.Status = "unavailable"
-		return result
 	}
 	ctx, stop := context.WithTimeout(ctx, 6*time.Second)
 	defer stop()
@@ -421,15 +433,30 @@ func (s *SettingService) StartSiteProbes(onlyURL string, includeOutbounds bool) 
 	return view, nil
 }
 
+// Only retry setup, never resend a failed or blocked website request.
+// Re-read the active process, API port and config after a restart.
+func prepareProbeRoute(ctx context.Context, d *probeDecision, open func(*probeDecision) (probeDialContext, func(), error), delay time.Duration) (probeDialContext, func(), error) {
+	route, closeRoute, err := open(d)
+	if err == nil || d.failure == "coreVersion" {
+		return route, closeRoute, err
+	}
+	select {
+	case <-ctx.Done():
+		return nil, nil, ctx.Err()
+	case <-time.After(delay):
+		return open(d)
+	}
+}
+
 func (s *SettingService) runSiteProbes(targets []SiteProbeTarget) {
 	ctx, stop := context.WithTimeout(context.Background(), 50*time.Second)
 	defer stop()
 	var decision probeDecision
-	route, closeRoute, err := openSiteProbeRoute(&decision)
+	route, closeRoute, err := prepareProbeRoute(ctx, &decision, openSiteProbeRoute, 2*time.Second)
 	if err == nil {
 		defer closeRoute()
 	} else {
-		logger.Debug("site probe: Xray route unavailable:", err)
+		logger.Warning("site probe: setup failed after checking Xray (", decision.failure, "): ", err)
 	}
 	var workers sync.WaitGroup
 	limit := make(chan struct{}, 3)

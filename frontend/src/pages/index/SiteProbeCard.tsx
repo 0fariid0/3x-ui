@@ -11,7 +11,7 @@ import { usePanelDateTime } from '@/hooks/usePanelDateTime';
 import './SiteProbeCard.css';
 
 type Target = { url: string; name: string; starred: boolean };
-type Path = { status: 'blocked' | 'tls' | 'ok' | 'http' | 'failed' | 'timeout' | 'dns' | 'private' | 'unavailable'; code?: number; delay?: number };
+type Path = { status: 'blocked' | 'tls' | 'ok' | 'http' | 'failed' | 'timeout' | 'dns' | 'private' | 'unavailable' | 'coreDown' | 'coreAPI' | 'coreVersion' | 'probeInbound'; code?: number; delay?: number };
 type Result = { url: string; at: number; ping: Path };
 type Mode = 'tcp' | 'http' | 'real';
 type OutboundTarget = { tag: string; mode: Mode };
@@ -31,6 +31,10 @@ function Word({ path, fa }: { path?: Path; fa: boolean }) {
     : state === 'timeout' ? (fa ? 'مهلت تمام شد' : 'Timeout')
     : state === 'dns' ? 'DNS'
     : state === 'private' ? (fa ? 'آدرس غیرعمومی' : 'Non-public IP')
+    : state === 'coreDown' ? (fa ? 'هسته اجرا نیست' : 'Xray offline')
+    : state === 'coreAPI' ? (fa ? 'خطای API هسته' : 'Xray API error')
+    : state === 'coreVersion' ? (fa ? 'نیاز به هستهٔ Fara' : 'Fara core required')
+    : state === 'probeInbound' ? (fa ? 'خطای ورودی تست' : 'Probe listener error')
     : state === 'unavailable' ? (fa ? 'در دسترس نیست' : 'Unavailable')
     : state === 'failed' ? (fa ? 'ناموفق' : 'Failed') : '—';
   return (

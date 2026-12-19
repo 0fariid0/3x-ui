@@ -1,3 +1,8 @@
+## v3.9.37 — site probe recovery
+
+- Retry temporary listener setup once using the current core and API port. Surface setup failures in the dashboard and warning log.
+- Use the live HandlerService without requiring a private RPC when the default is freedom. Keep the Fara safeguard for other defaults.
+
 ## v3.9.36 — HWID visibility and slot accounting
 
 - Keep the 32 most recent passive device fingerprints for successful unlimited subscription updates with X-HWID. Passive devices do not occupy limited slots.

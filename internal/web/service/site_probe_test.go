@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -70,6 +71,10 @@ func TestSiteProbeHTTPDoesNotFollowRedirect(t *testing.T) {
 // blocks the probe, the probe's no-match path is direct, and ordinary traffic
 // still uses the configured default outbound.
 func TestSiteProbeUsesLiveXrayRules(t *testing.T) {
+	t.Run("Fara", func(t *testing.T) { exerciseProbeCore(t, false) })
+	t.Run("HandlerOnly", func(t *testing.T) { exerciseProbeCore(t, true) })
+}
+func exerciseProbeCore(t *testing.T, direct bool) {
 	bin := os.Getenv("FARA_CORE_BINARY")
 	if bin == "" {
 		t.Skip("set FARA_CORE_BINARY to exercise a real Xray process")
@@ -101,6 +106,12 @@ func TestSiteProbeUsesLiveXrayRules(t *testing.T) {
 		"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},
 		{"type":"field","domain":["full:blocked.example"],"outboundTag":"blocked"}]}
 	}`, port, ordinaryPort)
+	var outs []probeOutbound
+	if direct {
+		config = strings.Replace(config, `"HandlerService","StatsService"`, `"HandlerService"`, 1)
+		config = strings.Replace(config, `"default-deny","protocol":"blackhole"`, `"direct","protocol":"freedom"`, 1)
+		outs = []probeOutbound{{Tag: "direct", Protocol: "freedom"}}
+	}
 	path := filepath.Join(t.TempDir(), "config.json")
 	if err := os.WriteFile(path, []byte(config), 0600); err != nil {
 		t.Fatal(err)
@@ -123,7 +134,7 @@ func TestSiteProbeUsesLiveXrayRules(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	route, cleanup, err := openSiteProbeRouteAt(port)
+	route, cleanup, err := openProbeInbound(port, outs, &probeDecision{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,10 +151,40 @@ func TestSiteProbeUsesLiveXrayRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := check("healthy.example", ordinaryRoute.(proxy.ContextDialer).DialContext); got.Status == "ok" {
+	if got := check("healthy.example", ordinaryRoute.(proxy.ContextDialer).DialContext); (got.Status == "ok") != direct {
 		t.Fatalf("ordinary user traffic bypassed the configured default: %+v", got)
 	}
 	if got := check("blocked.example", route); got.Status == "ok" {
 		t.Fatalf("probe did not honor the live domain blocking rule: %+v", got)
+	}
+}
+
+func TestSiteProbeRetrySetup(t *testing.T) {
+	for _, stage := range []string{"coreDown", "coreAPI", "probeInbound", "coreVersion"} {
+		var d probeDecision
+		calls := 0
+		open := func(d *probeDecision) (probeDialContext, func(), error) {
+			calls++
+			if calls == 1 {
+				d.failure = stage
+				return nil, nil, fmt.Errorf("setup failed")
+			}
+			return (&net.Dialer{}).DialContext, func() {}, nil
+		}
+		dial, cleanup, err := prepareProbeRoute(context.Background(), &d, open, 0)
+		if stage == "coreVersion" {
+			if calls != 1 || err == nil || dial != nil {
+				t.Fatal("unsupported core must not bypass rules")
+			}
+			got := checkSiteProbe(context.Background(), SiteProbeTarget{}, nil, &d)
+			if got.Ping.Status != stage {
+				t.Fatal(got)
+			}
+		} else {
+			if calls != 2 || err != nil || dial == nil {
+				t.Fatal(stage, calls, err)
+			}
+			cleanup()
+		}
 	}
 }
