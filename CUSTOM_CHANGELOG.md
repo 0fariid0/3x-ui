@@ -1,3 +1,7 @@
+## v3.9.40 — bot trash integration
+
+- Authenticated POST clients/trash/usage reads archived counters without enabling a service. POST clients/trash/renew restores and applies the final quota, expiry, usage mode and selected inbounds atomically. Requires the matching identity and unexpired single-use trash ID.
+
 ## v3.9.39 — compact local traffic
 
 - Responsive private IP cards with independent theme styling and a remembered MB/s or Mbps display preference.

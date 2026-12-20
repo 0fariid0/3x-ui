@@ -66,6 +66,8 @@ func (a *ClientController) initRouter(g *gin.RouterGroup) {
 	g.GET("/report/:email", a.getReport)
 	g.GET("/usageAlerts", a.getUsageAlerts)
 
+	g.POST("/trash/usage", a.trashUsage)
+	g.POST("/trash/renew", a.trashRenew)
 	g.POST("/add", a.create)
 	g.POST("/update/:email", a.update)
 	g.POST("/pin/:email", a.pin)

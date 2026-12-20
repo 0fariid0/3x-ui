@@ -42,3 +42,55 @@ func TestTrashRoundtrip(t *testing.T) {
 		t.Fatal("restore mismatch")
 	}
 }
+
+func TestTrashBotRenew(t *testing.T) {
+	for _, reset := range []bool{false, true} {
+		t.Run(map[bool]string{false: "add", true: "reset"}[reset], func(t *testing.T) {
+			setupBulkDB(t)
+			s := &ClientService{}
+			db := database.GetDB()
+			c := model.Client{Email: "example", ID: "aaaaaaaa-1111-4000-8000-000000000001", Enable: true, SubID: "mysub", TotalGB: 500}
+			v := mkInbound(t, 23473, model.VLESS, clientsSettings(t, []model.Client{c}))
+			if e := s.SyncInbound(nil, v.Id, []model.Client{c}); e != nil {
+				t.Fatal(e)
+			}
+			if e := db.Where("email=?", c.Email).Assign(xray.ClientTraffic{Up: 55, Down: 120, Email: c.Email, Enable: true, Total: 500}).FirstOrCreate(&xray.ClientTraffic{}).Error; e != nil {
+				t.Fatal(e)
+			}
+			if _, e := s.DeleteByEmail(&InboundService{}, c.Email, reset); e != nil {
+				t.Fatal(e)
+			}
+			if _, e := TrashUsage(TrashIdentity{c.Email, "wrong"}); e == nil {
+				t.Fatal("identity")
+			}
+			k := TrashIdentity{c.Email, c.ID}
+			u, e := TrashUsage(k)
+			if e != nil || u["up"] != int64(55) || u["totalBytes"] != int64(500) {
+				t.Fatal(u, e)
+			}
+			total, expiry := int64(900), int64(4000000000000)
+			req := TrashRenewal{k, u["trashId"].(int64), &total, &expiry, &reset, []int{v.Id, 99999}}
+			if s.RenewTrash(req) == nil {
+				t.Fatal("bad inbound")
+			}
+			if _, e := TrashUsage(k); e != nil {
+				t.Fatal("failed rollback", e)
+			}
+			req.InboundIDs = []int{v.Id}
+			if e := s.RenewTrash(req); e != nil {
+				t.Fatal(e)
+			}
+			if s.RenewTrash(req) == nil {
+				t.Fatal("replayed renewal")
+			}
+			r := lookupClientRecord(t, c.Email)
+			var ct xray.ClientTraffic
+			if err := db.Where("email=?", c.Email).First(&ct).Error; err != nil {
+				t.Fatal(err)
+			}
+			if r.UUID != c.ID || r.SubID != c.SubID || !r.Enable || !ct.Enable || r.TotalGB != total || ct.Total != total || ct.ExpiryTime != expiry || r.ExpiryTime != expiry || ct.Up+ct.Down != map[bool]int64{true: 0, false: 175}[reset] {
+				t.Fatal(r, ct)
+			}
+		})
+	}
+}

@@ -72,7 +72,8 @@ func saveDeleted(tx *gorm.DB, rows map[int]model.ClientTrash, ids []int) error {
 	}
 	return tx.CreateInBatches(&list, 100).Error
 }
-func RestoreDeleted(id int64) error {
+func RestoreDeleted(id int64) error { return restoreDeleted(id, nil, "") }
+func restoreDeleted(id int64, req *TrashRenewal, source string) error {
 	var email string
 	err := runSerializedTx(func(tx *gorm.DB) error {
 		var row model.ClientTrash
@@ -82,6 +83,11 @@ func RestoreDeleted(id int64) error {
 		var d deletedClient
 		if e := json.Unmarshal([]byte(row.Snapshot), &d); e != nil {
 			return e
+		}
+		if req != nil {
+			if err := req.prepare(tx, row, &d, source); err != nil {
+				return err
+			}
 		}
 		r := d.Record
 		email = r.Email
@@ -112,6 +118,12 @@ func RestoreDeleted(id int64) error {
 			var ib model.Inbound
 			if e := tx.First(&ib, l.InboundId).Error; e != nil {
 				return errors.New("اینباند قبلی حذف شده است")
+			}
+			if req != nil {
+				c := *r.ToClient()
+				if !ib.Enable || (&ClientService{}).fillProtocolDefaults(&c, &ib) != nil || c.ID != r.UUID || c.Password != r.Password || c.Auth != r.Auth || c.Secret != r.Secret {
+					return errors.New("اینباند غیرفعال یا ناسازگار با کانفیگ")
+				}
 			}
 			var settings map[string]json.RawMessage
 			var clients []json.RawMessage
@@ -164,7 +176,11 @@ func RestoreDeleted(id int64) error {
 			t.ExpiryTime = r.ExpiryTime
 			t.InboundId = d.Links[0].InboundId
 		}
-		if e := tx.Where("email=?", email).FirstOrCreate(&t).Error; e != nil {
+		query := tx.Where("email=?", email)
+		if req != nil {
+			query = query.Assign(map[string]any{"enable": true, "total": t.Total, "expiry_time": t.ExpiryTime, "up": t.Up, "down": t.Down, "inbound_id": t.InboundId})
+		}
+		if e := query.FirstOrCreate(&t).Error; e != nil {
 			return e
 		}
 		return tx.Create(&model.ClientEvent{Email: email, Kind: "restored", Summary: "بازیابی از سطل زباله"}).Error
