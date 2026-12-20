@@ -265,9 +265,7 @@ export default function SettingsPage() {
                     </Col>}
 
                     <Col span={24}>
-                      <Card hoverable>
-                        {categoryBody}
-                      </Card>
+                      {activeSlug === 'local-traffic' ? categoryBody : <Card hoverable>{categoryBody}</Card>}
                     </Col>
                   </Row>
                 </>

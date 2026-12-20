@@ -1,3 +1,8 @@
+## v3.9.39 — compact local traffic
+
+- Responsive private IP cards with independent theme styling and a remembered MB/s or Mbps display preference.
+- Build and verify seven Linux archives for both release channels.
+
 ## v3.9.38 — local IP traffic
 
 - Settings: name private source IPs and monitor distinct connected accounts, upload/download rates, peak, volume and average over one or five minutes.
