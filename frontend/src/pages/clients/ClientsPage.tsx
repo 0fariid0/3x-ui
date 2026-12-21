@@ -1277,6 +1277,12 @@ export default function ClientsPage() {
                                 ]
                                 : [
                                   {
+                                    key: 'gifts',
+                                    icon: <UsergroupAddOutlined />,
+                                    label: 'هدیه حجم و بازگردانی',
+                                    onClick: () => setBulkAdjustOpen(true),
+                                  },
+                                  {
                                     key: 'bulk',
                                     icon: <UsergroupAddOutlined />,
                                     label: t('pages.clients.bulk'),
@@ -1698,6 +1704,8 @@ export default function ClientsPage() {
         <LazyMount when={bulkAdjustOpen}>
           <ClientBulkAdjustModal
             open={bulkAdjustOpen}
+            recipients={selectedRowKeys}
+            refresh={refresh}
             count={selectedRowKeys.length}
             onOpenChange={setBulkAdjustOpen}
             onSubmit={async (addDays, addBytes, flow) => {

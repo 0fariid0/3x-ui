@@ -82,6 +82,8 @@ func (a *ClientController) initRouter(g *gin.RouterGroup) {
 	g.POST("/resetAllTraffics", a.resetAllTraffics)
 	g.POST("/delDepleted", a.delDepleted)
 	g.POST("/bulkAdjust", a.bulkAdjust)
+	g.GET("/trafficGifts", a.giftList)
+	g.POST("/trafficGifts", a.giftApply)
 	g.POST("/bulkEnable", a.bulkEnable)
 	g.POST("/bulkDisable", a.bulkDisable)
 	g.POST("/bulkDel", a.bulkDelete)
@@ -854,4 +856,21 @@ func requestSource(c *gin.Context) string {
 	}
 	browser, osName := describe(c.Request.UserAgent())
 	return fmt.Sprintf("%.220s · %s · %.60s / %s · %s", source, getRemoteIp(c), browser, osName, c.FullPath())
+}
+
+func (a *ClientController) giftList(c *gin.Context) {
+	data, err := service.GiftOptions()
+	jsonObj(c, data, err)
+}
+func (a *ClientController) giftApply(c *gin.Context) {
+	var request service.GiftRequest
+	if err := c.ShouldBindJSON(&request); err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	result, err := a.audited(c).ApplyGift(request)
+	jsonObj(c, result, err)
+	if err == nil {
+		notifyClientsChanged()
+	}
 }

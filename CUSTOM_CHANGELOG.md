@@ -1,3 +1,7 @@
+## v3.9.41 — traffic gifts
+
+- Review recipients across pages, exclude unlimited quotas and undo a gift within six hours. Manual adjustments remain separate.
+
 ## v3.9.40 — bot trash integration
 
 - Authenticated POST clients/trash/usage reads archived counters without enabling a service. POST clients/trash/renew restores and applies the final quota, expiry, usage mode and selected inbounds atomically. Requires the matching identity and unexpired single-use trash ID.

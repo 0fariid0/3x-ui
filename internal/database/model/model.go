@@ -1485,3 +1485,14 @@ func MergeClientRecord(existing *ClientRecord, incoming *ClientRecord) []ClientM
 	}
 	return conflicts
 }
+
+// TrafficGift stores the exact recipients for one reversible quota increase.
+type TrafficGift struct {
+	ID         string `gorm:"primaryKey;size:36" json:"id"`
+	Issued     int64  `json:"issued"`
+	Expires    int64  `gorm:"index" json:"expires"`
+	Amount     int64  `json:"amount"`
+	Recipients int    `json:"recipients"`
+	Snapshot   string `json:"-"`
+	Reverted   bool   `json:"reverted"`
+}

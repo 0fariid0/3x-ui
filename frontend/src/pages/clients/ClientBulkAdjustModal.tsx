@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, Form, InputNumber, Modal, Select, message } from 'antd';
+import { Alert, Button, Form, InputNumber, Modal, Select, message } from 'antd';
 import { FormProvider, useForm } from 'react-hook-form';
 
 import { ClientBulkAdjustFormSchema, type ClientBulkAdjustFormValues } from '@/schemas/client';
 import { TLS_FLOW_CONTROL } from '@/schemas/primitives/flow';
 import { FormField } from '@/components/form/rhf';
+
+import TrafficGifts from './TrafficGifts';
 
 const GB = 1024 * 1024 * 1024;
 
@@ -16,18 +18,22 @@ const EMPTY: ClientBulkAdjustFormValues = { addDays: 0, addGB: 0, flow: '' };
 interface ClientBulkAdjustModalProps {
   open: boolean;
   count: number;
+  recipients?: string[];
+  refresh?: () => Promise<void>;
   onOpenChange: (open: boolean) => void;
   onSubmit: (addDays: number, addBytes: number, flow: string) => Promise<{ adjusted: number; skipped?: { email: string; reason: string }[] } | null>;
 }
 
-export default function ClientBulkAdjustModal({ open, count, onOpenChange, onSubmit }: ClientBulkAdjustModalProps) {
+export default function ClientBulkAdjustModal({ open, count, onOpenChange, onSubmit, recipients, refresh }: ClientBulkAdjustModalProps) {
   const { t } = useTranslation();
   const [messageApi, messageContextHolder] = message.useMessage();
   const [submitting, setSubmitting] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
   const methods = useForm<ClientBulkAdjustFormValues>({ defaultValues: EMPTY });
 
   useEffect(() => {
     if (open) methods.reset(EMPTY);
+    else setAdvanced(false);
   }, [open, methods]);
 
   async function handleOk() {
@@ -63,19 +69,25 @@ export default function ClientBulkAdjustModal({ open, count, onOpenChange, onSub
     }
   }
 
+  if (recipients && !advanced) return open ? (
+    <TrafficGifts initial={recipients} refresh={refresh} close={() => onOpenChange(false)}
+      advanced={count ? () => setAdvanced(true) : undefined} />
+  ) : null;
+
   return (
     <>
       {messageContextHolder}
       <Modal
         open={open}
         title={t('pages.clients.bulkAdjustTitle', { count })}
-        okText={t('apply')}
+        okText={recipients ? 'اعمال تنظیمات' : t('apply')}
         cancelText={t('cancel')}
         confirmLoading={submitting}
         onOk={handleOk}
         onCancel={() => onOpenChange(false)}
         destroyOnHidden
       >
+        {recipients && <Button disabled={submitting} block style={{ marginBottom: 12 }} onClick={() => setAdvanced(false)}>بازگشت به هدیه حجم • تنظیمات دستی برگشت ندارند</Button>}
         <Alert
           type="info"
           showIcon
