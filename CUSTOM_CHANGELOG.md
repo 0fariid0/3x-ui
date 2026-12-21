@@ -1,3 +1,7 @@
+## v3.9.42 — traffic gift migration fix
+
+- Include traffic gift records in database migration and SQLite export. Includes v3.9.41 gifts for direct upgrades from v3.9.40.
+
 ## v3.9.41 — traffic gifts
 
 - Review recipients across pages, exclude unlimited quotas and undo a gift within six hours. Manual adjustments remain separate.
