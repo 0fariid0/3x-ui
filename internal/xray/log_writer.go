@@ -1,6 +1,7 @@
 package xray
 
 import (
+	"bytes"
 	"regexp"
 	"runtime"
 	"strings"
@@ -12,7 +13,7 @@ import (
 // Compiled once at package load: Write runs on every line Xray emits, so
 // recompiling these per write is wasted work.
 var (
-	crashRegex   = regexp.MustCompile(`(?i)(panic|exception|stack trace|fatal error)`)
+	crashRegex   = regexp.MustCompile(`(?im)^(panic:|fatal error:|exception 0x)`)
 	logLineRegex = regexp.MustCompile(`^(\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}\.\d{6}) \[([^\]]+)\] (.+)$`)
 )
 
@@ -26,6 +27,8 @@ type LogWriter struct {
 	mu          sync.RWMutex
 	lastLine    string
 	failureLine string
+	crash       []byte
+	prefix      string
 }
 
 // LastLine returns the most recently processed Xray log line. It is safe for
@@ -71,22 +74,7 @@ func (lw *LogWriter) Write(m []byte) (n int, err error) {
 		return len(m), nil
 	}
 
-	// Check if the message contains a crash
-	if crashRegex.MatchString(message) {
-		logger.Debug("Core crash detected:\n", message)
-		for line := range strings.SplitSeq(message, "\n") {
-			line = strings.TrimSpace(line)
-			lower := strings.ToLower(line)
-			if strings.HasPrefix(lower, "panic:") || strings.HasPrefix(lower, "fatal error:") {
-				lw.setFailureLine(line)
-				break
-			}
-		}
-		lw.setLastLine(message)
-		err1 := writeCrashReport(m)
-		if err1 != nil {
-			logger.Error("Unable to write crash report:", err1)
-		}
+	if lw.captureCrash(m) {
 		return len(m), nil
 	}
 
@@ -146,4 +134,53 @@ func (lw *LogWriter) Write(m []byte) (n int, err error) {
 	}
 
 	return len(m), nil
+}
+
+// Retain only the first stack, bounded even when the runtime dumps many goroutines.
+const maxCrashBytes = 256 << 10
+
+func (lw *LogWriter) captureCrash(chunk []byte) bool {
+	lw.mu.Lock()
+	defer lw.mu.Unlock()
+	if len(lw.crash) == 0 {
+		if lw.prefix != "" {
+			chunk = append([]byte(lw.prefix), chunk...)
+			lw.prefix = ""
+		}
+		loc := crashRegex.FindIndex(chunk)
+		if loc == nil {
+			// A pipe read can split the runtime header itself.
+			if len(chunk) > 0 && chunk[len(chunk)-1] != '\n' {
+				tail := chunk[bytes.LastIndexByte(chunk, '\n')+1:]
+				if len(tail) < 13 && len(tail) > 0 {
+					part := strings.ToLower(string(tail))
+					if strings.HasPrefix("panic:", part) || strings.HasPrefix("fatal error:", part) || strings.HasPrefix("exception 0x", part) {
+						lw.prefix = string(tail)
+					}
+				}
+			}
+			return false
+		}
+		chunk = chunk[loc[0]:]
+	}
+	prev := len(lw.crash)
+	lw.crash = append(lw.crash, chunk[:min(len(chunk), maxCrashBytes-prev)]...)
+	if prev < 4096 {
+		line, _, _ := bytes.Cut(lw.crash[:min(4096, len(lw.crash))], []byte{'\n'})
+		lw.failureLine = strings.ToValidUTF8(string(line), "�")
+		lw.lastLine = lw.failureLine
+	}
+	return true
+}
+
+func (lw *LogWriter) takeCrash() []byte {
+	if lw == nil {
+		return nil
+	}
+	lw.mu.Lock()
+	defer lw.mu.Unlock()
+	b := lw.crash
+	lw.crash = nil
+	lw.prefix = ""
+	return b
 }

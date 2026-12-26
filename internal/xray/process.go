@@ -664,6 +664,8 @@ func (p *process) Start() (err error) {
 	if p.configPath != "" {
 		configPath = p.configPath
 	}
+	p.refreshVersion()
+	data = AdaptXDNS(data, p.GetXrayVersion())
 	err = writeFileAtomic(configPath, data, 0o600)
 	if err != nil {
 		return common.NewErrorf("Failed to write configuration file: %v", err)
@@ -683,7 +685,6 @@ func (p *process) Start() (err error) {
 		return err
 	}
 
-	p.refreshVersion()
 	p.refreshAPIPort()
 
 	return nil
@@ -791,6 +792,14 @@ func (p *process) waitForCommand(cmd *exec.Cmd, done chan struct{}) {
 	defer close(done)
 
 	err := cmd.Wait()
+	// Wait drains stdout/stderr. A panic and its stack can span many writes.
+	report := p.logWriter.takeCrash()
+	if err != nil && len(report) > 0 {
+		_ = RecentIncidents() // import legacy reports before creating this one
+		if reportErr := writeCrashReport(report); reportErr != nil {
+			logger.Error("Unable to write crash report:", reportErr)
+		}
+	}
 	if err == nil || p.intentionalStop.Load() {
 		return
 	}
@@ -805,7 +814,7 @@ func (p *process) waitForCommand(cmd *exec.Cmd, done chan struct{}) {
 	}
 
 	logger.Error("Failure in running xray-core:", err)
-	noteExit(cmd.Process.Pid, err.Error())
+	noteExit(cmd.Process.Pid, p.GetXrayVersion(), err.Error(), p.logWriter.FailureLine(), report)
 	p.setExitErr(err)
 	if OnCrash != nil {
 		OnCrash(err)
@@ -897,7 +906,7 @@ func writeCrashReport(m []byte) error {
 		return err
 	}
 	pruneOldCrashReports(dir, maxCrashReports-1)
-	name := crashReportPrefix + time.Now().Format("20060102_150405_000000000") + crashReportSuffix
+	name := crashReportPrefix + time.Now().Format("20060102_150405.000000000") + crashReportSuffix
 	return os.WriteFile(filepath.Join(dir, name), m, 0o640)
 }
 

@@ -4,8 +4,7 @@ import (
 	"context"
 	"github.com/xtls/xray-core/app/stats/sessiongate"
 	"github.com/xtls/xray-core/common/buf"
-	"github.com/xtls/xray-core/transport"
-	"github.com/xtls/xray-core/transport/pipe"
+	"github.com/xtls/xray-core/common/pipe"
 	"testing"
 	"time"
 )
@@ -13,10 +12,10 @@ import (
 func TestGateClosesOnlyExactAuthenticatedStream(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	makeLink := func(email, ip string) (*transport.Link, *pipe.Writer) {
+	makeLink := func(email, ip string) (*buf.Link, *pipe.Writer) {
 		r, w := pipe.New()
 		otherR, otherW := pipe.New()
-		link := &transport.Link{Reader: r, Writer: otherW}
+		link := &buf.Link{Reader: r, Writer: otherW}
 		trackClientIP(ctx, nil, email, ip, link, false)
 		t.Cleanup(func() { r.Interrupt(); w.Interrupt(); otherR.Interrupt(); otherW.Interrupt() })
 		return link, w
@@ -39,7 +38,7 @@ func TestGateClosesOnlyExactAuthenticatedStream(t *testing.T) {
 		t.Fatal("live stream did not close immediately")
 	}
 	for _, v := range []struct {
-		link   *transport.Link
+		link   *buf.Link
 		writer *pipe.Writer
 	}{{peer, peerWriter}, {other, otherWriter}} {
 		b := buf.New()
@@ -62,7 +61,7 @@ func TestGateExposesUnderlyingXUDPPipe(t *testing.T) {
 	r, w := pipe.New()
 	defer r.Interrupt()
 	defer w.Interrupt()
-	link := &transport.Link{Reader: r, Writer: w}
+	link := &buf.Link{Reader: r, Writer: w}
 	trackClientIP(ctx, nil, "gate-xudp", "192.0.2.44", link, false)
 	wrapped, ok := link.Reader.(interface{ XUDPPipeReader() *pipe.Reader })
 	if !ok || wrapped.XUDPPipeReader() != r {

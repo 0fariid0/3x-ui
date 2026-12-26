@@ -1,0 +1,35 @@
+package shadowsocks_test
+
+import (
+	"testing"
+
+	"github.com/xtls/xray-core/common/buf"
+	"github.com/xtls/xray-core/common/net"
+	"github.com/xtls/xray-core/common/protocol"
+	. "github.com/xtls/xray-core/proxy/shadowsocks"
+)
+
+func TestFaraUDPWriteCapacity(t *testing.T) {
+	req := &protocol.RequestHeader{Address: net.LocalHostIP, Port: 1234,
+		Command: protocol.RequestCommandUDP,
+		User:    &protocol.MemoryUser{Account: toAccount(&Account{Password: "unit-test", CipherType: CipherType_AES_128_GCM})}}
+	sample, err := EncodeUDPPacket(req, []byte{1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	limit := int(sample.Available()) + 1
+	sample.Release()
+	for _, size := range []int{limit, limit + 1, buf.Size, 12} {
+		packet, err := EncodeUDPPacket(req, make([]byte, size))
+		if size > limit {
+			if err == nil || packet != nil {
+				t.Fatal("expected capacity error")
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		packet.Release()
+	}
+}

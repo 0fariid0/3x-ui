@@ -2,12 +2,11 @@ package dispatcher
 
 import (
 	"context"
+	"github.com/xtls/xray-core/app/stats"
 	"github.com/xtls/xray-core/app/stats/sessiongate"
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/buf"
-	"github.com/xtls/xray-core/features/stats"
-	"github.com/xtls/xray-core/transport"
-	"github.com/xtls/xray-core/transport/pipe"
+	"github.com/xtls/xray-core/common/pipe"
 	"os"
 	"sync"
 	"time"
@@ -55,7 +54,7 @@ func (w *gateWriter) Interrupt()   { common.Interrupt(w.Writer); w.done() }
 
 // Track only the authenticated stream. Closing these links never closes the
 // shared listener, a different account, or the same account's other source IP.
-func trackClientIP(ctx context.Context, sm stats.Manager, email, ip string, link *transport.Link, trackOnline bool, releaseMeter ...func()) {
+func trackClientIP(ctx context.Context, sm *stats.Instance, email, ip string, link *buf.Link, trackOnline bool, releaseMeter ...func()) {
 	if len(releaseMeter) > 0 && releaseMeter[0] != nil && relayMode {
 		context.AfterFunc(ctx, releaseMeter[0])
 	}
@@ -145,7 +144,7 @@ func trackClientIP(ctx context.Context, sm stats.Manager, email, ip string, link
 		link.Reader = &gateReader{reader, func() { mark(true) }}
 	}
 	// Preserve the outer stats writer: splice accounting recognizes its type.
-	if statWriter, ok := writer.(*SizeStatWriter); ok {
+	if statWriter, ok := writer.(*buf.SizeStatWriter); ok {
 		statWriter.Writer = &gateWriter{statWriter.Writer, func() { mark(false) }}
 		link.Writer = statWriter
 	} else {

@@ -1,3 +1,14 @@
+## v3.9.44 — Xray 26.12.22
+
+- Persist ten recent unexpected core exits, import available legacy reports and show Tehran timestamps, bounded diagnostics and remediation. Check bot renewal with both traffic modes. Convert legacy xDNS runtime settings for 26.12.22.
+- Use cb0b20ee851d for the bundled Linux core and panel API. Adapt local traffic accounting, IP control and probe fallback to the new dispatcher. Keep the UDP capacity guard and bounded panic reports from v3.9.43.
+- Normalize single legacy vnext/servers outbounds at runtime and for live API changes without rewriting stored configs. Reject ambiguous multi-server entries instead of dropping destinations.
+
+## v3.9.43 — Xray UDP capacity and crash reports
+
+- Reject short writes or insufficient encoding space in the bundled Shadowsocks UDP codec; leave other protocols and buffer contracts unchanged.
+- Capture split runtime panic traces on exit (up to 256 KiB) and use fractional timestamps. Install the bundled Fara core to receive the UDP fix.
+
 ## v3.9.42 — traffic gift migration fix
 
 - Include traffic gift records in database migration and SQLite export. Includes v3.9.41 gifts for direct upgrades from v3.9.40.

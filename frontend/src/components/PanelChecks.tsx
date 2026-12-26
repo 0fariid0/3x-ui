@@ -3,8 +3,8 @@ import {Button,Modal,Tag,Alert,Input,Popconfirm,Empty,Space,Spin,theme} from 'an
 import {DeleteOutlined,AuditOutlined,HistoryOutlined,BranchesOutlined} from '@ant-design/icons';
 import { HttpUtil } from '@/utils';
 import {usePanelDateTime} from '@/hooks/usePanelDateTime';
-type Item={ID?:number;Email?:string;Reason?:string;Source?:string;Mismatch?:boolean;Until?:number};
-const modes={trash:['سطل زباله',DeleteOutlined],accounts:['بررسی کاربران',AuditOutlined],routes:['تداخل مسیرها',BranchesOutlined],incident:['آخرین قطعی',HistoryOutlined]} as const;
+type Item={At?:number;PID?:number;Version?:string;Exit?:string;Detail?:string;Action?:string;Frames?:string;ID?:number;Email?:string;Reason?:string;Source?:string;Mismatch?:boolean;Until?:number};
+const modes={trash:['سطل زباله',DeleteOutlined],accounts:['بررسی کاربران',AuditOutlined],routes:['تداخل مسیرها',BranchesOutlined],incident:['قطعی‌های اخیر',HistoryOutlined]} as const;
 async function call<T>(action:string,ID?:number){
  const r=await HttpUtil.post<T>('/panel/api/server/diagnose/'+action,{ID},{silent:true,headers:{'Content-Type':'application/json'}});
  if(!r.success)throw Error(r.msg||'درخواست ناموفق بود');
@@ -28,14 +28,24 @@ export default function PanelChecks({mode,refresh}:{mode:keyof typeof modes;refr
  const filtered=rows.filter(x=>[x.Email,x.Reason,x.Source].join(' ').toLowerCase().includes(query.toLowerCase()));
  return <><Button size="small" color={mode==='trash'?'red':'blue'} variant="filled" icon={<Icon/>} onClick={()=>{setOpen(true);setQuery('');setRows([]);void load()}}>{title}</Button>
  <Modal open={open} title={title} width={680} footer={null} onCancel={()=>setOpen(false)} mask={{closable:!busy}}>
- <div dir="rtl" style={{display:'grid',gap:10}}>
- <small style={{color:token.colorTextSecondary}}>{{trash:'حذف تکی و گروهی · مهلت بازیابی ۷ روز · اطلاعات اتصال قبلی دوباره معتبر می‌شود.',accounts:'فقط موارد نیازمند بررسی · مقایسهٔ کاربران اینباندهای محلی با هسته؛ آفلاین بودن به‌تنهایی خطا نیست.',routes:'بررسی قوانین ذخیره‌شده با مقصد مشترک؛ ترتیب و شرط‌های دیگر ممکن است عمدی باشند.',incident:'آخرین توقف غیرمنتظره از زمان شروع پنل · ساعت ایران'}[mode]}</small>
+ <div dir="rtl" style={{display:'grid',gridTemplateColumns:'minmax(0,1fr)',gap:10}}>
+ <small style={{color:token.colorTextSecondary}}>{{trash:'حذف تکی و گروهی · مهلت بازیابی ۷ روز · اطلاعات اتصال قبلی دوباره معتبر می‌شود.',accounts:'فقط موارد نیازمند بررسی · مقایسهٔ کاربران اینباندهای محلی با هسته؛ آفلاین بودن به‌تنهایی خطا نیست.',routes:'بررسی قوانین ذخیره‌شده با مقصد مشترک؛ ترتیب و شرط‌های دیگر ممکن است عمدی باشند.',incident:'۱۰ توقف غیرمنتظرهٔ اخیر هسته · به وقت تهران'}[mode]}</small>
  {error&&<Alert type="error" showIcon title={error}/>}
  <Space wrap>{mode!=='incident'&&<Input placeholder="جست‌وجو…" allowClear value={query} onChange={e=>setQuery(e.target.value)}/>}<Button disabled={busy} onClick={()=>void load()}>تازه‌سازی</Button>
  {mode==='accounts'&&rows.some(r=>r.Mismatch)&&<Popconfirm title="بازسازی تمام هسته از دیتابیس؟ اتصالات لحظه‌ای قطع می‌شوند." onConfirm={()=>load('sync')}><Button danger disabled={busy}>همگام‌سازی کل هسته</Button></Popconfirm>}</Space>
  <Spin spinning={busy}><div style={{maxHeight:'55vh',overflow:'auto'}}>
  {!busy&&!error&&!filtered.length&&<Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="موردی پیدا نشد"/>}
- {filtered.map((x,i)=><div key={i} style={{padding:12,borderRadius:12,marginBottom:6,background:token.colorFillAlter,borderInlineStart:'3px solid '+(x.Mismatch?token.colorError:token.colorPrimary),display:'flex',gap:8,alignItems:'center',justifyContent:'space-between',overflowWrap:'anywhere'}}>
+ {filtered.map((x,i)=>mode==='incident'&&x.At?<details key={x.At+':'+x.PID} open={i===0}
+ style={{padding:'10px 12px',borderRadius:10,marginBottom:8,background:token.colorFillAlter,borderInlineStart:'3px solid '+token.colorWarning,overflowWrap:'anywhere'}}>
+ <summary style={{cursor:'pointer',lineHeight:1.9}}>
+ <bdi style={{fontVariantNumeric:'tabular-nums',fontSize:12,color:token.colorTextSecondary}}>{new Intl.DateTimeFormat('fa-IR-u-ca-persian',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(x.At)}</bdi>
+ <div style={{fontWeight:600}}>{x.Reason}</div></summary>
+ <div dir="ltr" style={{display:'flex',flexWrap:'wrap',gap:6,fontSize:12,marginBlock:6}}>
+ <Tag color="blue">Xray {x.Version||'—'}</Tag>{!!x.PID&&<span>PID {x.PID}</span>}<code>{x.Exit}</code></div>
+ <div style={{lineHeight:1.9}}>{x.Detail}</div>
+ {x.Frames&&<div dir="ltr" style={{fontSize:12,marginBlock:6}}><code>{x.Frames}</code></div>}
+ <div style={{marginTop:6,color:token.colorTextSecondary}}>پیشنهاد: {x.Action}</div>
+ </details>:<div key={i} style={{padding:12,borderRadius:12,marginBottom:6,background:token.colorFillAlter,borderInlineStart:'3px solid '+(x.Mismatch?token.colorError:token.colorPrimary),display:'flex',gap:8,alignItems:'center',justifyContent:'space-between',overflowWrap:'anywhere'}}>
  <div><bdi>{x.Email}</bdi> {x.Mismatch&&<Tag color="red">اختلاف</Tag>} {x.Reason}<div style={{fontSize:12,color:token.colorTextSecondary}}>{x.Source}{x.Until&&<>مهلت: <bdi>{formatDateTime(x.Until)}</bdi></>}</div></div>
  {mode==='trash'&&<Popconfirm title="بازیابی با همان اطلاعات اتصال و مصرف؟" onConfirm={()=>load('restore',x.ID)}><Button type="primary" size="small" disabled={busy}>بازیابی</Button></Popconfirm>}</div>)}
  </div></Spin></div></Modal></>

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/mhsanaei/3x-ui/v3/internal/util/outboundcompat"
 	"math"
 	"net"
 	"os"
@@ -138,7 +139,7 @@ func (x *XrayAPI) AddInbound(inbound []byte) error {
 	client := *x.HandlerServiceClient
 
 	conf := new(conf.InboundDetourConfig)
-	err := json.Unmarshal(inbound, conf)
+	err := json.Unmarshal(AdaptXDNS(inbound, "26.12.22"), conf)
 	if err != nil {
 		logger.Debug("Failed to unmarshal inbound:", err)
 		return err
@@ -179,9 +180,15 @@ func ValidateOutboundConfig(outbound []byte) error {
 	ensureXrayAssetLocation()
 
 	detour := new(conf.OutboundDetourConfig)
-	if err := json.Unmarshal(outbound, detour); err != nil {
+	if err := json.Unmarshal(AdaptXDNS(outbound, "26.12.22"), detour); err != nil {
 		return err
 	}
+	normalized, compatErr := outboundcompat.Normalize(detour.Protocol, detour.Settings, detour.LegacyMux)
+	if compatErr != nil {
+		return compatErr
+	}
+	detour.Settings = normalized
+	detour.LegacyMux = nil
 	_, err := detour.Build()
 	return err
 }
@@ -196,10 +203,16 @@ func (x *XrayAPI) AddOutbound(outbound []byte) error {
 	ensureXrayAssetLocation()
 
 	conf := new(conf.OutboundDetourConfig)
-	if err := json.Unmarshal(outbound, conf); err != nil {
+	if err := json.Unmarshal(AdaptXDNS(outbound, "26.12.22"), conf); err != nil {
 		logger.Debug("Failed to unmarshal outbound:", err)
 		return err
 	}
+	normalized, compatErr := outboundcompat.Normalize(conf.Protocol, conf.Settings, conf.LegacyMux)
+	if compatErr != nil {
+		return compatErr
+	}
+	conf.Settings = normalized
+	conf.LegacyMux = nil
 	config, err := conf.Build()
 	if err != nil {
 		logger.Debug("Failed to build outbound detour:", err)

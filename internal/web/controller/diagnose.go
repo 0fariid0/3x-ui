@@ -38,7 +38,7 @@ func diagnose(c *gin.Context) {
 	case "check":
 		jsonObj(c, true, service.ValidateCore(xray.GetBinaryPath()))
 	case "incident":
-		jsonObj(c, xray.LastIncident(), nil)
+		jsonObj(c, xray.RecentIncidents(), nil)
 	default:
 		c.Status(404)
 	}

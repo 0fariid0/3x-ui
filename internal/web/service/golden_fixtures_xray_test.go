@@ -8,6 +8,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 	"maps"
 	"math/big"
 	"os"
@@ -168,6 +169,7 @@ func buildGoldenInbound(t *testing.T, inbound map[string]any) error {
 	if err != nil {
 		t.Fatalf("marshal inbound: %v", err)
 	}
+	raw = xray.AdaptXDNS(raw, "26.12.22")
 	detour := new(conf.InboundDetourConfig)
 	if err := json.Unmarshal(raw, detour); err != nil {
 		return err

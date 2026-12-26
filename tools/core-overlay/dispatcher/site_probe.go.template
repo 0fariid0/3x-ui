@@ -2,37 +2,10 @@ package dispatcher
 
 import (
 	"context"
-	"fmt"
-	"strings"
-	"sync"
-
 	"github.com/xtls/xray-core/common/net"
-	"github.com/xtls/xray-core/common/serial"
 	"github.com/xtls/xray-core/common/session"
-	"github.com/xtls/xray-core/core"
-	"github.com/xtls/xray-core/features/outbound"
+	"strings"
 )
-
-// Only the panel's authenticated loopback probe listener uses this fallback.
-// Keep it outside the outbound manager: no user route, balancer, or
-// observatory can select it, and it cannot become the default outbound.
-func newSiteProbeDirect(ctx context.Context) func() (outbound.Handler, error) {
-	instance := core.MustFromContext(ctx)
-	return sync.OnceValues(func() (outbound.Handler, error) {
-		raw, err := core.CreateObject(instance, &core.OutboundHandlerConfig{
-			Tag:           "xui-site-probe-direct",
-			ProxySettings: &serial.TypedMessage{Type: "xray.proxy.freedom.Config"},
-		})
-		if err != nil {
-			return nil, err
-		}
-		handler, ok := raw.(outbound.Handler)
-		if !ok {
-			return nil, fmt.Errorf("invalid site probe direct handler")
-		}
-		return handler, nil
-	})
-}
 
 func isSiteProbe(ctx context.Context, destination net.Destination) bool {
 	inbound := session.InboundFromContext(ctx)
