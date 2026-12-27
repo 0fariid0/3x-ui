@@ -166,7 +166,7 @@ func (s *SubJsonService) GetJsonNamed(subId string, host string, alwaysReturnArr
 				continue
 			}
 			seenEmails[client.Email] = struct{}{}
-			configArray = append(configArray, s.getConfig(subReq, selectedInbound, client, host)...)
+			configArray = append(configArray, s.budgetedConfig(subReq, selectedInbound, client, host)...)
 		}
 	}
 	for _, ext := range externalLinks {

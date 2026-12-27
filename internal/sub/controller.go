@@ -45,13 +45,15 @@ type cachedSubTemplate struct {
 
 // SUBController handles HTTP requests for subscription links and JSON configurations.
 type SUBController struct {
-	subTitle         string
-	subSupportUrl    string
-	subProfileUrl    string
-	subAnnounce      string
-	subEnableRouting bool
-	subRoutingRules  string
-	subHideSettings  bool
+	subTitle          string
+	subSupportUrl     string
+	subProfileUrl     string
+	subAnnounce       string
+	subEnableRouting  bool
+	subRoutingRules   string
+	subHideSettings   bool
+	rateLimiter       *subRateLimiter
+	trustedProxyCIDRs string
 
 	subIncyEnableRouting bool
 	subIncyRoutingRules  string
@@ -105,13 +107,15 @@ type subControllerConfig struct {
 	subClashEnableRouting bool
 	subClashRules         string
 
-	subTitle         string
-	subSupportURL    string
-	subProfileURL    string
-	subAnnounce      string
-	subEnableRouting bool
-	subRoutingRules  string
-	subHideSettings  bool
+	subTitle          string
+	subSupportURL     string
+	subProfileURL     string
+	subAnnounce       string
+	subEnableRouting  bool
+	subRoutingRules   string
+	subHideSettings   bool
+	rateLimiter       *subRateLimiter
+	trustedProxyCIDRs string
 
 	subIncyEnableRouting bool
 	subIncyRoutingRules  string
@@ -265,6 +269,7 @@ func NewSUBController(g *gin.RouterGroup, options ...SUBControllerOption) *SUBCo
 		subEnableRouting: config.subEnableRouting,
 		subRoutingRules:  config.subRoutingRules,
 		subHideSettings:  config.subHideSettings,
+		rateLimiter:      config.rateLimiter, trustedProxyCIDRs: config.trustedProxyCIDRs,
 
 		subIncyEnableRouting: config.subIncyEnableRouting,
 		subIncyRoutingRules:  config.subIncyRoutingRules,
@@ -298,6 +303,7 @@ func NewSUBController(g *gin.RouterGroup, options ...SUBControllerOption) *SUBCo
 // initRouter registers HTTP routes for subscription links and JSON endpoints
 // on the provided router group.
 func (a *SUBController) initRouter(g *gin.RouterGroup) {
+	g = g.Group("", subRateLimitGuard(a.rateLimiter, a.trustedProxyCIDRs))
 	gLink := g.Group(a.subPath)
 	gLink.GET(":subid", a.subs)
 	gLink.HEAD(":subid", a.subs)
@@ -442,6 +448,7 @@ func (a *SUBController) subs(c *gin.Context) {
 	subReq.SetNameMode(c.Query("name"))
 	subReq.subscriptionBody = true
 	subReq.loon = loon
+	subReq.ss2022Base64Userinfo = IsShadowrocketClient(userAgent)
 	subs, _, _, traffic, err := subReq.getSubs(subId)
 	if err != nil || len(subs) == 0 {
 		writeSubError(c, err)
@@ -894,6 +901,7 @@ func (a *SUBController) ApplyCommonHeaders(
 	profileRoutingRules string,
 	profileHideSettings bool,
 ) {
+	profileTitle, profileAnnounce = usageMetadata(header, profileTitle, profileAnnounce, time.Now())
 	c.Writer.Header().Set("Subscription-Userinfo", header)
 	c.Writer.Header().Set("Profile-Update-Interval", updateInterval)
 	// A subscription refresh must reach the panel instead of being satisfied by
@@ -931,4 +939,8 @@ func (a *SUBController) ApplyCommonHeaders(
 	if profileHideSettings {
 		c.Writer.Header().Set("Hide-Settings", "1")
 	}
+}
+
+func WithSUBRateLimit(l *subRateLimiter, trusted string) SUBControllerOption {
+	return func(c *subControllerConfig) { c.rateLimiter = l; c.trustedProxyCIDRs = trusted }
 }

@@ -274,7 +274,25 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 
 	g := engine.Group("/")
 
-	s.sub = NewSUBController(g,
+	subRateLimitEnable, err := s.settingService.GetSubRateLimitEnable()
+	if err != nil {
+		return nil, err
+	}
+	var subRateLimiterInst *subRateLimiter
+	subRateTrustedCIDRs := service.DefaultTrustedProxyCIDRs
+	if subRateLimitEnable {
+		subRateLimit, err := s.settingService.GetSubRateLimit()
+		if err != nil || subRateLimit < 1 {
+			subRateLimit = subRateLimitDefaultPerMinute
+		}
+		subRateLimit = min(subRateLimit, subRateLimitMaxPerMinute)
+		subRateLimiterInst = newSubRateLimiter(subRateLimit, subRateLimitWindow)
+		if value, err := s.settingService.GetTrustedProxyCIDRs(); err == nil && strings.TrimSpace(value) != "" {
+			subRateTrustedCIDRs = value
+		}
+	}
+
+	s.sub = NewSUBController(g, WithSUBRateLimit(subRateLimiterInst, subRateTrustedCIDRs),
 		WithSUBPath(LinksPath),
 		WithSUBJsonPath(JsonPath),
 		WithSUBClashPath(ClashPath),

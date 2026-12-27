@@ -203,7 +203,8 @@ export default function ClientFormModal({
   resetTraffic,
   onOpenChange,
 }: ClientFormModalProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const fa = i18n.language.startsWith('fa');
   const [messageApi, messageContextHolder] = message.useMessage();
   const isEdit = mode === 'edit';
 
@@ -211,6 +212,23 @@ export default function ClientFormModal({
   const inboundIds = useWatch({ control: methods.control, name: 'inboundIds' });
   const delayedStart = useWatch({ control: methods.control, name: 'delayedStart' });
   const expiryDate = useWatch({ control: methods.control, name: 'expiryDate' });
+  const [reset, resetDay, resetMax] = useWatch({control:methods.control,name:['reset','resetDay','resetMax']});
+  type Preview = {nextExpiry:string;canRenew:boolean;suggestedExpiryTime:number;suggestedExpiry:string};
+  const [preview,setPreview] = useState<Preview>();
+  const count = client?.traffic?.resetCount ?? 0;
+  useEffect(()=>{
+    setPreview(undefined);
+    if (!open || delayedStart || (!reset && !resetDay)) return;
+    let active=true;
+    const timer=setTimeout(async()=>{
+      const msg=await HttpUtil.post<Preview>('/panel/api/clients/renewalPreview',
+        {reset:Number(reset)||0,resetDay:Number(resetDay)||0,resetMax:Number(resetMax)||0,resetCount:count,expiryTime:expiryDate||0},
+        {silent:true,headers:{'Content-Type':'application/json'}});
+      if(active && msg.success && msg.obj) setPreview(msg.obj);
+    },350);
+    return ()=>{active=false;clearTimeout(timer);};
+  },[open,delayedStart,reset,resetDay,resetMax,count,expiryDate]);
+  const localTime=(iso:string)=>new Intl.DateTimeFormat(fa?'fa-IR':'en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Tehran'}).format(new Date(iso));
   const enable = useWatch({ control: methods.control, name: 'enable' });
   const flow = useWatch({ control: methods.control, name: 'flow' });
   const reverseTag = useWatch({ control: methods.control, name: 'reverseTag' });
@@ -873,6 +891,17 @@ reset: Number(values.reset) || 0,
                             <InputNumber min={0} style={{ width: '100%' }} />
                           </FormField>
                         </Col>
+                        {preview && <Col span={24}>
+                          <div aria-live="polite" style={{padding:'8px 12px',borderRadius:8,background:'rgba(22,119,255,.09)',marginBottom:12,fontSize:13}}>
+                            {preview.canRenew ? <>{fa?'انقضای بعد از تمدید (تهران): ':'Next expiry (Tehran): '}{localTime(preview.nextExpiry)}</> :
+                              expiryDate ? (fa?'با تنظیمات فعلی تمدید انجام نمی‌شود':'No renewal with these limits') :
+                              (fa?'تاریخ انقضا را تعیین کنید':'Set an expiry date')}
+                            {preview.suggestedExpiry && preview.suggestedExpiryTime!==expiryDate && <div>
+                              <Button type="link" size="small" onClick={()=>methods.setValue('expiryDate',preview.suggestedExpiryTime,{shouldDirty:true})}>
+                                {fa?'اعمال تاریخ پیشنهادی: ':'Use date: '}{localTime(preview.suggestedExpiry)}
+                              </Button></div>}
+                          </div>
+                        </Col>}
                         <Col xs={12} md={6}>
                           <FormField
                             name="trafficReset"

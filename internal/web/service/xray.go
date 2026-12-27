@@ -1204,7 +1204,26 @@ func (s *XrayService) RestartXray(isForce bool) (resultErr error) {
 		if err := process.Start(); err != nil {
 			return fmt.Errorf("start Xray process: %w", err)
 		}
-		return process.CheckStartup(800 * time.Millisecond)
+		if err := process.CheckStartup(800 * time.Millisecond); err != nil {
+			return err
+		}
+		var spec struct {
+			Services []string `json:"services"`
+		}
+		if json.Unmarshal(cfg.API, &spec) == nil {
+			for _, name := range spec.Services {
+				if name == "StatsService" {
+					if err := process.WaitForStats(5 * time.Second); err != nil {
+						if !process.IsRunning() {
+							return process.CheckStartup(0)
+						}
+						logger.Warning(err)
+					}
+					break
+				}
+			}
+		}
+		return nil
 	}
 	if err := launch(xrayConfig); err != nil {
 		if fallback == nil || process.IsRunning() {

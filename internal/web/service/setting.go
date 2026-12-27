@@ -106,6 +106,9 @@ var defaultValueMap = map[string]string{
 	"subEnableRouting":              "false",
 	"subRoutingRules":               "",
 	"subHideSettings":               "false",
+	"subExternalUserAgent":          "",
+	"subRateLimit":                  "60",
+	"subRateLimitEnable":            "false",
 	"networkTrafficInterface":       "",
 	"networkTrafficMode":            "legacy",
 	"subCalendarExpireInclusive":    "false",
@@ -385,17 +388,22 @@ func (s *SettingService) saveSetting(key string, value string) error {
 }
 
 func (s *SettingService) getString(key string) (string, error) {
-	setting, err := s.getSetting(key)
-	if database.IsNotFound(err) {
+	return getStringSetting(database.GetDB(), key)
+}
+
+func getStringSetting(db *gorm.DB, key string) (string, error) {
+	val, found, err := settingsCache.get(db, key)
+	if err != nil {
+		return "", err
+	}
+	if !found {
 		value, ok := defaultValueMap[key]
 		if !ok {
 			return "", common.NewErrorf("key <%v> not in defaultValueMap", key)
 		}
 		return value, nil
-	} else if err != nil {
-		return "", err
 	}
-	return setting.Value, nil
+	return val, nil
 }
 
 func (s *SettingService) setString(key string, value string) error {
@@ -1875,4 +1883,14 @@ func (s *SettingService) GetSubHwidRejectWithConfig() (bool, error) {
 
 func (s *SettingService) GetSubCalendarExpireInclusive() (bool, error) {
 	return s.getBool("subCalendarExpireInclusive")
+}
+
+func (s *SettingService) GetSubRateLimitEnable() (bool, error) {
+	return s.getBool("subRateLimitEnable")
+}
+
+func (s *SettingService) GetSubRateLimit() (int, error) { return s.getInt("subRateLimit") }
+
+func (s *SettingService) GetSubExternalUserAgent() (string, error) {
+	return s.getString("subExternalUserAgent")
 }

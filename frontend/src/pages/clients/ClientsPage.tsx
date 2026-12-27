@@ -1335,6 +1335,25 @@ export default function ClientsPage() {
                                     onClick: onDelDepleted,
                                   },
                                   {
+                                    key: 'auditOrphans',
+                                    icon: <DisconnectOutlined />,
+                                    label: fa?'بررسی کاربران بدون اینباند':'Review unattached clients',
+                                    onClick: async()=>{
+                                      const result=await HttpUtil.get<{email:string;enable:boolean}[]>('/panel/api/clients/unattachedAudit');
+                                      if(!result.success || !result.obj) return;
+                                      const rows=result.obj;
+                                      const dialog=modal.info({
+                                        title:(fa?'کاربران بدون اینباند: ':'Unattached clients: ')+rows.length,
+                                        content:<div style={{maxHeight:'50vh',overflow:'auto'}}>
+                                          {rows.map(item=><div key={item.email}>
+                                            <Button type="link" style={{whiteSpace:'normal',height:'auto',overflowWrap:'anywhere',maxWidth:'100%'}} onClick={()=>{dialog.destroy();void onEdit(item.email);}}>
+                                              {item.enable?'● ':'○ '}{item.email}
+                                            </Button></div>)}
+                                        </div>
+                                      });
+                                    },
+                                  },
+                                  {
                                     key: 'delOrphans',
                                     icon: <DisconnectOutlined />,
                                     label: t('pages.clients.delOrphans'),
@@ -1647,6 +1666,9 @@ export default function ClientsPage() {
                                     <span><small>{fa ? 'زمان باقی‌مانده' : 'Days left'}</small>
                                       <bdi data-tone={expiryColor(row)}>{daysLeft(row)}</bdi></span>
                                   </button>
+                                  {!!row.traffic?.lastSubFetch && <small style={{opacity:.75,display:'block',marginBlock:4}}>
+                                    {t('lastSubFetch')}: <bdi>{IntlUtil.formatDate(row.traffic.lastSubFetch, datepicker)}</bdi>
+                                  </small>}
                                   <ClientTrafficCell
                                     compact
                                     up={row.traffic?.up}

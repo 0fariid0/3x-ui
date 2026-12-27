@@ -33,6 +33,8 @@ var salamanderWarningSeen sync.Map
 
 // SubService provides business logic for generating subscription links and managing subscription data.
 type SubService struct {
+	rendered                   renderBudget
+	ss2022Base64Userinfo       bool
 	subCalendarExpireInclusive bool
 	calendarExpireLocation     *time.Location
 	loon                       bool
@@ -134,6 +136,7 @@ func (s *SubService) SetNameMode(mode string) {
 // SubService instance. HTTP handlers should call ForRequest instead so the
 // controller's shared base service is never mutated by concurrent requests.
 func (s *SubService) PrepareForRequest(host string) {
+	s.rendered = 0
 	if !isRoutableHost(host) {
 		if d := s.configuredPublicHost(); d != "" {
 			host = d
@@ -458,6 +461,9 @@ func (s *SubService) getSubs(subId string) ([]string, []string, int64, xray.Clie
 	seenEmails := make(map[string]struct{})
 	if maintenanceClient, maintenanceInbound, ok := s.subscriptionDisplayContext(subId, inbounds); ok && (s.maintenanceActive() || s.maintenanceFallbackOnly()) {
 		if link := s.maintenanceRawLink(maintenanceInbound, maintenanceClient); link != "" {
+			if !s.keepLink(link) {
+				return nil, nil, 0, xray.ClientTraffic{}, fmt.Errorf("subscription too large")
+			}
 			result = append(result, link)
 			emails = append(emails, maintenanceClient.Email)
 			seenEmails[maintenanceClient.Email] = struct{}{}
@@ -514,6 +520,9 @@ func (s *SubService) getSubs(subId string) ([]string, []string, int64, xray.Clie
 		for _, el := range expandEntry(ext) {
 			name := el.Name
 			if link := applyRemarkToLink(el.Link, name); link != "" {
+				if !s.keepLink(link) {
+					return nil, nil, 0, xray.ClientTraffic{}, fmt.Errorf("subscription too large")
+				}
 				result = append(result, link)
 				emails = append(emails, ext.Email)
 				seenEmails[ext.Email] = struct{}{}
@@ -1143,7 +1152,10 @@ func (s *SubService) genShadowsocksLink(inbound *model.Inbound, email string) st
 	// SIP002 userinfo is base64(method:password). For SIP022 (2022-blake3-*) the
 	// userinfo MUST NOT be base64-encoded; method and password are percent-encoded.
 	var userInfo string
-	if strings.HasPrefix(method, "2022") {
+	if strings.HasPrefix(method, "2022") && s.ss2022Base64Userinfo {
+		userInfo = base64.RawURLEncoding.EncodeToString(fmt.Appendf(nil, "%s:%s:%s", method, inboundPassword, client.Password))
+	} else if strings.HasPrefix(method, "2022") {
+
 		userInfo = fmt.Sprintf("%s:%s:%s",
 			url.QueryEscape(method),
 			url.QueryEscape(inboundPassword),

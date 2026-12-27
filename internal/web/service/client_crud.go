@@ -395,6 +395,9 @@ func applyShadowsocksClientMethod(clients []any, settings map[string]any) {
 }
 
 func (s *ClientService) Update(inboundSvc *InboundService, id int, updated model.Client, limitHwid int, inboundFilter ...int) (bool, error) {
+	return s.updateWithFlows(inboundSvc, id, updated, limitHwid, nil, inboundFilter...)
+}
+func (s *ClientService) updateWithFlows(inboundSvc *InboundService, id int, updated model.Client, limitHwid int, flows map[int]string, inboundFilter ...int) (bool, error) {
 	existing, err := s.GetByID(id)
 	if err != nil {
 		return false, err
@@ -508,7 +511,11 @@ func (s *ClientService) Update(inboundSvc *InboundService, id int, updated model
 		if err := s.fillProtocolDefaults(&updated, inbound); err != nil {
 			return needRestart, err
 		}
-		settingsPayload, mErr := json.Marshal(map[string][]model.Client{"clients": {clientWithInboundFlow(updated, inbound)}})
+		wire := updated
+		if flow, ok := flows[ibId]; ok {
+			wire.Flow = flow
+		}
+		settingsPayload, mErr := json.Marshal(map[string][]model.Client{"clients": {clientWithInboundFlow(wire, inbound)}})
 		if mErr != nil {
 			return needRestart, mErr
 		}

@@ -57,6 +57,16 @@ func (a *ClientController) initRouter(g *gin.RouterGroup) {
 	g.GET("/list", a.list)
 	g.GET("/list/paged", a.listPaged)
 	g.GET("/get/:email", a.get)
+	g.GET("/get/subId/:subId", a.getBySubId)
+	g.POST("/renewalPreview", a.previewRenewal)
+	g.GET("/userSuggestions", func(c *gin.Context) {
+		res, err := a.clientService.ListUserSuggestions(c.Request.Context(), c.Query("search"))
+		jsonObj(c, res, err)
+	})
+	g.GET("/unattachedAudit", func(c *gin.Context) {
+		res, err := a.clientService.Unattached(c.Request.Context())
+		jsonObj(c, res, err)
+	})
 	g.GET("/get/tgId/:tgId", a.getByTgId)
 	g.GET("/traffic/:email", a.getTrafficByEmail)
 	g.GET("/subLinks/:subId", a.getSubLinks)
@@ -278,24 +288,13 @@ func (a *ClientController) create(c *gin.Context) {
 func (a *ClientController) update(c *gin.Context) {
 	email := c.Param("email")
 	previous, _ := a.clientService.GetRecordByEmail(nil, email)
-	var req struct {
-		model.Client
-		LimitHwid *int `json:"limitHwid"`
-	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+	body, err := c.GetRawData()
+	if err != nil {
+		jsonMsg(c, "", err)
 		return
 	}
-	if req.LimitHwid == nil {
-		if previous == nil {
-			jsonMsg(c, "", fmt.Errorf("client not found"))
-			return
-		}
-		req.LimitHwid = &previous.LimitHwid
-	}
-	updated := req.Client
 	inboundFilter := parseInboundIdsQuery(c.Query("inboundIds"))
-	needRestart, err := a.audited(c).UpdateByEmail(&a.inboundService, email, req.Client, *req.LimitHwid, inboundFilter...)
+	updated, needRestart, err := a.audited(c).ApplyClientPatch(&a.inboundService, previous, body, inboundFilter...)
 	if err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
@@ -873,4 +872,35 @@ func (a *ClientController) giftApply(c *gin.Context) {
 	if err == nil {
 		notifyClientsChanged()
 	}
+}
+
+func (a *ClientController) getBySubId(c *gin.Context) {
+	records, err := a.clientService.GetRecordsBySubID(c.Param("subId"))
+	if err == nil && len(records) == 0 {
+		err = fmt.Errorf("client not found")
+	}
+	if err != nil {
+		jsonMsg(c, I18nWeb(c, "pages.inbounds.toasts.obtain"), err)
+		return
+	}
+	results := make([]gin.H, 0, len(records))
+	for _, rec := range records {
+		payload, err := a.buildClientPayload(rec)
+		if err != nil {
+			jsonMsg(c, I18nWeb(c, "get"), err)
+			return
+		}
+		results = append(results, payload)
+	}
+	jsonObj(c, results, nil)
+}
+
+func (a *ClientController) previewRenewal(c *gin.Context) {
+	var request service.ClientRenewalPreviewRequest
+	if err := c.ShouldBindJSON(&request); err != nil {
+		jsonMsg(c, "", err)
+		return
+	}
+	preview, err := a.clientService.PreviewRenewal(request, &a.settingService)
+	jsonObj(c, preview, err)
 }

@@ -131,6 +131,9 @@ type AllSetting struct {
 	SubJsonFinalMask            string `json:"subJsonFinalMask" form:"subJsonFinalMask"`
 	SubThemeDir                 string `json:"subThemeDir" form:"subThemeDir"`
 	SubHideSettings             bool   `json:"subHideSettings" form:"subHideSettings"`
+	SubExternalUserAgent        string `json:"subExternalUserAgent" form:"subExternalUserAgent"`
+	SubRateLimit                int    `json:"subRateLimit" form:"subRateLimit"`
+	SubRateLimitEnable          bool   `json:"subRateLimitEnable" form:"subRateLimitEnable"`
 	NetworkTrafficInterface     string `json:"networkTrafficInterface" form:"networkTrafficInterface"`
 	NetworkTrafficMode          string `json:"networkTrafficMode" form:"networkTrafficMode"`
 	SubCalendarExpireInclusive  bool   `json:"subCalendarExpireInclusive" form:"subCalendarExpireInclusive"`

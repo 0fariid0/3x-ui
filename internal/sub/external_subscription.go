@@ -3,6 +3,9 @@ package sub
 import (
 	"context"
 	"encoding/base64"
+	"github.com/mhsanaei/3x-ui/v3/internal/database"
+	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
+	"golang.org/x/net/http/httpguts"
 	"io"
 	"net/http"
 	"strings"
@@ -52,28 +55,33 @@ func fetchSubscriptionLinks(rawURL string) []string {
 		return nil
 	}
 
+	agent := externalAgent()
+	key := rawURL
+	if agent != "v2rayNG/1.8.5" {
+		key = agent + "\x00" + rawURL
+	}
 	subscriptionCache.Lock()
-	cached, ok := subscriptionCache.m[rawURL]
+	cached, ok := subscriptionCache.m[key]
 	if ok && time.Since(cached.fetchedAt) < subscriptionCacheTTL {
 		subscriptionCache.Unlock()
 		return cached.links
 	}
-	if fetch, waiting := subscriptionCache.inflight[rawURL]; waiting {
+	if fetch, waiting := subscriptionCache.inflight[key]; waiting {
 		subscriptionCache.Unlock()
 		<-fetch.done
 		return fetch.links
 	}
 	fetch := &subscriptionFetch{done: make(chan struct{})}
-	subscriptionCache.inflight[rawURL] = fetch
+	subscriptionCache.inflight[key] = fetch
 	subscriptionCache.Unlock()
 	defer func() {
 		subscriptionCache.Lock()
 		close(fetch.done)
-		delete(subscriptionCache.inflight, rawURL)
+		delete(subscriptionCache.inflight, key)
 		subscriptionCache.Unlock()
 	}()
 
-	links, err := doFetchSubscriptionLinks(rawURL)
+	links, err := fetchWithAgent(rawURL, agent)
 	if err != nil {
 		if ok {
 			fetch.links = cached.links
@@ -82,8 +90,8 @@ func fetchSubscriptionLinks(rawURL string) []string {
 	}
 
 	subscriptionCache.Lock()
-	subscriptionCache.m[rawURL] = subscriptionCacheEntry{links: links, fetchedAt: time.Now()}
-	trimSubscriptionCacheLocked(rawURL)
+	subscriptionCache.m[key] = subscriptionCacheEntry{links: links, fetchedAt: time.Now()}
+	trimSubscriptionCacheLocked(key)
 	subscriptionCache.Unlock()
 	fetch.links = links
 	return fetch.links
@@ -110,12 +118,25 @@ func trimSubscriptionCacheLocked(keep string) {
 }
 
 func doFetchSubscriptionLinks(rawURL string) ([]string, error) {
+	return fetchWithAgent(rawURL, externalAgent())
+}
+func externalAgent() string {
+	if database.GetDB() != nil {
+		var settings service.SettingService
+		value, _ := settings.GetSubExternalUserAgent()
+		if v := strings.TrimSpace(value); v != "" && len(v) <= 256 && httpguts.ValidHeaderFieldValue(v) {
+			return v
+		}
+	}
+	return "v2rayNG/1.8.5"
+}
+func fetchWithAgent(rawURL, agent string) ([]string, error) {
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, err
 	}
 	// Some providers gate the link body on a known client User-Agent.
-	req.Header.Set("User-Agent", "v2rayNG/1.8.5")
+	req.Header.Set("User-Agent", agent)
 	resp, err := subscriptionHTTPClient.Do(req)
 	if err != nil {
 		return nil, err

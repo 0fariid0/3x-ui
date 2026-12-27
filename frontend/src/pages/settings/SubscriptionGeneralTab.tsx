@@ -37,6 +37,15 @@ export default function SubscriptionGeneralTab({ allSetting, updateSetting }: Su
             <SettingListItem paddings="small" title={t('pages.settings.subEnable')} description={t('pages.settings.subEnableDesc')}>
               <Switch checked={allSetting.subEnable} onChange={(v) => updateSetting({ subEnable: v })} />
             </SettingListItem>
+            <SettingListItem paddings="small" title={fa?'شناسهٔ برنامه برای دریافت ساب خارجی':'External subscription User-Agent'}>
+              <Input maxLength={256} placeholder="v2rayNG/1.8.5" value={allSetting.subExternalUserAgent} onChange={e=>updateSetting({subExternalUserAgent:e.target.value})}/>
+            </SettingListItem>
+            <SettingListItem paddings="small" title={fa?'محدودیت درخواست ساب':'Subscription request limit'} description={fa?'تعداد درخواست مجاز هر IP در دقیقه. اگر چند کاربر پشت یک IP هستند، سقف را بالاتر بگذارید.':'Requests per minute per IP. Allow for users sharing an IP.'}>
+              <div style={{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap'}}>
+                <Switch checked={allSetting.subRateLimitEnable} onChange={subRateLimitEnable=>updateSetting({subRateLimitEnable})}/>
+                {allSetting.subRateLimitEnable && <InputNumber min={1} max={1000} precision={0} value={allSetting.subRateLimit||60} onChange={v=>updateSetting({subRateLimit:v||60})}/>}
+              </div>
+            </SettingListItem>
             <SettingListItem paddings="small" title={fa ? 'نمایش آخرین روز اعتبار ماهانه' : 'Show last valid day'} description={fa ? 'برای تمدید ساعت صفر روز اول ماه، در هدر ساب آخرین ثانیهٔ ماه قبل نمایش داده می‌شود. زمان قطع تغییر نمی‌کند.' : 'Show the previous second for first-of-month midnight renewals. Does not change actual expiry.'}>
               <Switch checked={allSetting.subCalendarExpireInclusive} onChange={(v) => updateSetting({ subCalendarExpireInclusive: v })} />
             </SettingListItem>
@@ -159,7 +168,7 @@ export default function SubscriptionGeneralTab({ allSetting, updateSetting }: Su
         children: (
           <>
             <SettingListItem paddings="small" title={t('pages.settings.subTitle')} description={t('pages.settings.subTitleDesc')}>
-              <Input value={allSetting.subTitle} onChange={(e) => updateSetting({ subTitle: e.target.value })} />
+              <div><Input value={allSetting.subTitle} onChange={(e) => updateSetting({ subTitle: e.target.value })} /><small>{fa?'متغیرهای عنوان و پیام برنامه: ':'App title and announcement: '}<bdi dir="ltr">{'{USED} · {LEFT} · {TOTAL} · {DAYS}'}</bdi></small></div>
             </SettingListItem>
             <SettingListItem paddings="small" title={t('pages.settings.subSupportUrl')} description={t('pages.settings.subSupportUrlDesc')}>
               <Input value={allSetting.subSupportUrl} placeholder="https://example.com"

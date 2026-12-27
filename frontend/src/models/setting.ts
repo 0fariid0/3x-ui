@@ -97,6 +97,9 @@ export class AllSetting {
   subJsonFinalMask = '';
   subThemeDir = '';
   subHideSettings = false;
+  subExternalUserAgent = '';
+  subRateLimit = 60;
+  subRateLimitEnable = false;
   networkTrafficInterface = '';
   networkTrafficMode = 'legacy';
   subCalendarExpireInclusive = false;

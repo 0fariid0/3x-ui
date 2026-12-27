@@ -2078,6 +2078,9 @@ func InitDB(dbPath string) error {
 	if err != nil {
 		return err
 	}
+	if err := runInitHooks(db); err != nil {
+		return err
+	}
 	var maxOpen, maxIdle int
 	switch config.GetDBKind() {
 	case "postgres":

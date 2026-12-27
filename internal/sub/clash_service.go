@@ -98,7 +98,7 @@ func (s *SubClashService) GetClashNamed(subId string, host string, nameMode stri
 				continue
 			}
 			seenEmails[client.Email] = struct{}{}
-			proxies = append(proxies, s.getProxies(subReq, selectedInbound, client, host)...)
+			proxies = append(proxies, s.budgetedProxies(subReq, selectedInbound, client, host)...)
 		}
 	}
 	for _, ext := range externalLinks {
