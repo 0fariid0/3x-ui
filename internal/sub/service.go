@@ -33,9 +33,12 @@ var salamanderWarningSeen sync.Map
 
 // SubService provides business logic for generating subscription links and managing subscription data.
 type SubService struct {
-	address        string
-	remarkTemplate string
-	datepicker     string
+	subCalendarExpireInclusive bool
+	calendarExpireLocation     *time.Location
+	loon                       bool
+	address                    string
+	remarkTemplate             string
+	datepicker                 string
 	// nameMode is retained for backward compatibility with manually supplied
 	// subscription URLs that still include ?name=.... The panel no longer
 	// generates name= query parameters because some clients reject them.
@@ -306,6 +309,10 @@ func (s *SubService) loadRemarkSettings() {
 	s.datepicker, err = s.settingService.GetDatepicker()
 	if err != nil {
 		s.datepicker = "gregorian"
+	}
+	s.subCalendarExpireInclusive, _ = s.settingService.GetSubCalendarExpireInclusive()
+	if s.subCalendarExpireInclusive {
+		s.calendarExpireLocation, _ = s.settingService.GetTimeLocation()
 	}
 	s.showIdentityOnAllLinks, err = s.settingService.GetSubShowIdentityOnAllLinks()
 	if err != nil {
@@ -592,6 +599,9 @@ func (s *SubService) AggregateTrafficByEmails(emails []string) (xray.ClientTraff
 	if err := db.Model(&model.ClientRecord{}).Where("email IN ?", emails).Find(&records).Error; err != nil {
 		logger.Warning("SubService - AggregateTrafficByEmails: load client limits:", err)
 	} else {
+		if len(records) == 1 && len(emails) == 1 {
+			agg.ResetDay = records[0].ResetDay
+		}
 		for _, r := range records {
 			limits[r.Email] = [2]int64{r.TotalGB, r.ExpiryTime}
 		}
@@ -987,6 +997,9 @@ func (s *SubService) genVlessLink(inbound *model.Inbound, email string) string {
 		applyShareTLSParams(stream, params)
 	case "reality":
 		applyShareRealityParams(stream, params, subKey(client))
+		if s.loon {
+			params["support-x25519mlkem768"] = "true"
+		}
 	default:
 		params["security"] = "none"
 	}

@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useState, type Key } from 'react';
+import { useSearchParams } from 'react-router';
+import { useEffect, useCallback, useMemo, useState, type Key } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Button,
@@ -59,6 +60,19 @@ export default function InboundList({
   // sentinel (inbounds without a nodeId), otherwise a node id. Session-only.
   const [nodeFilter, setNodeFilter] = useState<number | 'all'>('all');
   const [searchKey, setSearchKey] = useState('');
+
+  const [params,changeParams]=useSearchParams();
+  useEffect(()=>{
+    const value=params.get('findId');
+    if(!value)return;
+    const inbound=dbInbounds.find(b=>String(b.id)===value);
+    if(!inbound)return;
+    setNodeFilter('all');
+    setSearchKey(inbound.remark||String(inbound.port));
+    const next=new URLSearchParams(params);
+    next.delete('findId');
+    changeParams(next,{replace:true});
+  },[params,changeParams,dbInbounds]);
 
   const showNodeFilter = useMemo(
     () => nodesById.size > 0 || dbInbounds.some((ib) => ib.nodeId != null),

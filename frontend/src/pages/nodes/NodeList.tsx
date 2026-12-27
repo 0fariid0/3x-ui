@@ -38,6 +38,15 @@ import { isPanelUpdateAvailable } from '@/lib/panel-version';
 import { activateOnKey } from '@/utils/a11y';
 import './NodeList.css';
 
+function NodeSpeed({node}:{node:NodeRecord}){
+  if (!node.enable || node.status!=='online' || node.netUp==null || node.netDown==null)return null;
+  const speed=(v:number)=>v>=1e6?(v/1e6).toFixed(2)+' MB/s':(v/1e3).toFixed(1)+' KB/s';
+  return <small dir="ltr" style={{display:'flex',flexWrap:'wrap',gap:6,fontVariantNumeric:'tabular-nums'}}>
+    <span style={{color:'var(--ant-color-primary-text)'}}>↑ {speed(node.netUp)}</span>
+    <span style={{color:'var(--ant-color-success-text)'}}>↓ {speed(node.netDown)}</span>
+  </small>;
+}
+
 interface NodeListProps {
   nodes: NodeRecord[];
   loading?: boolean;
@@ -287,6 +296,7 @@ export default function NodeList({
             {record.transitive && <ApartmentOutlined style={{ marginInlineEnd: 6, opacity: 0.6 }} />}
             {record.name}
           </span>
+          <NodeSpeed node={record}/>
           {record.remark && <span className="remark">{record.remark}</span>}
         </div>
       ),
@@ -460,7 +470,7 @@ export default function NodeList({
                   <div className="card-head">
                     <ApartmentOutlined style={{ opacity: 0.6 }} />
                     <StatusDot status={record.status} xrayState={record.xrayState} />
-                    <span className="node-name">{record.name}</span>
+                    <span className="node-name" style={{minWidth:0,whiteSpace:"normal",overflowWrap:"anywhere"}}>{record.name}<NodeSpeed node={record}/></span>
                     <div className="card-actions">
                       <Tag icon={<ApartmentOutlined />} style={{ margin: 0 }}>{t('pages.nodes.subNode')}</Tag>
                     </div>
@@ -484,7 +494,7 @@ export default function NodeList({
                       onKeyDown={activateOnKey(() => toggleExpanded(record.id))}
                     />
                     <StatusDot status={record.status} xrayState={record.xrayState} />
-                    <span className="node-name">{record.name}</span>
+                    <span className="node-name" style={{minWidth:0,whiteSpace:"normal",overflowWrap:"anywhere"}}>{record.name}<NodeSpeed node={record}/></span>
                     <div className="card-actions">
                       <Tooltip title={t('info')}>
                         <InfoCircleOutlined

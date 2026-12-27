@@ -42,7 +42,6 @@ import (
 	"github.com/shirou/gopsutil/v4/host"
 	"github.com/shirou/gopsutil/v4/load"
 	"github.com/shirou/gopsutil/v4/mem"
-	"github.com/shirou/gopsutil/v4/net"
 )
 
 // ProcessState represents the current state of a system process.
@@ -58,13 +57,16 @@ const (
 // Status represents comprehensive system and application status information.
 // It includes CPU, memory, disk, network statistics, and Xray process status.
 type Status struct {
-	RelayLightMode bool      `json:"relayLightMode,omitempty"`
-	T              time.Time `json:"-"`
-	Cpu            float64   `json:"cpu"`
-	CpuCores       int       `json:"cpuCores"`
-	LogicalPro     int       `json:"logicalPro"`
-	CpuSpeedMhz    float64   `json:"cpuSpeedMhz"`
-	Mem            struct {
+	NetworkInterface     *NetworkTrafficSelection `json:"networkInterface,omitempty"`
+	UnavailableMetrics   []string                 `json:"unavailableMetrics,omitempty"`
+	networkTrafficSample *networkTrafficSample
+	RelayLightMode       bool      `json:"relayLightMode,omitempty"`
+	T                    time.Time `json:"-"`
+	Cpu                  float64   `json:"cpu"`
+	CpuCores             int       `json:"cpuCores"`
+	LogicalPro           int       `json:"logicalPro"`
+	CpuSpeedMhz          float64   `json:"cpuSpeedMhz"`
+	Mem                  struct {
 		Current uint64 `json:"current"`
 		Total   uint64 `json:"total"`
 	} `json:"mem"`
@@ -133,19 +135,20 @@ type Release struct {
 // ServerService provides business logic for server monitoring and management.
 // It handles system status collection, IP detection, and application statistics.
 type ServerService struct {
-	xrayService        XrayService
-	inboundService     InboundService
-	settingService     SettingService
-	cachedIPv4         string
-	cachedIPv6         string
-	noIPv6             bool
-	mu                 sync.Mutex
-	lastCPUTimes       cpu.TimesStat
-	hasLastCPUSample   bool
-	hasNativeCPUSample bool
-	emaCPU             float64
-	cachedCpuSpeedMhz  float64
-	lastCpuInfoAttempt time.Time
+	networkTrafficReader *networkTrafficReader
+	xrayService          XrayService
+	inboundService       InboundService
+	settingService       SettingService
+	cachedIPv4           string
+	cachedIPv6           string
+	noIPv6               bool
+	mu                   sync.Mutex
+	lastCPUTimes         cpu.TimesStat
+	hasLastCPUSample     bool
+	hasNativeCPUSample   bool
+	emaCPU               float64
+	cachedCpuSpeedMhz    float64
+	lastCpuInfoAttempt   time.Time
 
 	lastStatusMu sync.RWMutex
 	lastStatus   *Status
@@ -606,45 +609,7 @@ func (s *ServerService) getStatus(lastStatus *Status, relay bool) *Status {
 	}
 
 	// Network stats
-	ioStats, err := net.IOCounters(true)
-	if err != nil {
-		logger.Warning("get io counters failed:", err)
-	} else {
-		var totalSent, totalRecv, totalPktSent, totalPktRecv uint64
-		for _, iface := range ioStats {
-			name := strings.ToLower(iface.Name)
-			if isVirtualInterface(name) {
-				continue
-			}
-			totalSent += iface.BytesSent
-			totalRecv += iface.BytesRecv
-			totalPktSent += iface.PacketsSent
-			totalPktRecv += iface.PacketsRecv
-		}
-		status.NetTraffic.Sent = totalSent
-		status.NetTraffic.Recv = totalRecv
-		status.NetTraffic.PktSent = totalPktSent
-		status.NetTraffic.PktRecv = totalPktRecv
-
-		if lastStatus != nil {
-			duration := now.Sub(lastStatus.T)
-			seconds := float64(duration) / float64(time.Second)
-			if seconds > 0 && status.NetTraffic.Sent >= lastStatus.NetTraffic.Sent {
-				status.NetTrafficDelta.Sent = status.NetTraffic.Sent - lastStatus.NetTraffic.Sent
-				status.NetIO.Up = uint64(float64(status.NetTrafficDelta.Sent) / seconds)
-			}
-			if seconds > 0 && status.NetTraffic.Recv >= lastStatus.NetTraffic.Recv {
-				status.NetTrafficDelta.Recv = status.NetTraffic.Recv - lastStatus.NetTraffic.Recv
-				status.NetIO.Down = uint64(float64(status.NetTrafficDelta.Recv) / seconds)
-			}
-			if seconds > 0 && status.NetTraffic.PktSent >= lastStatus.NetTraffic.PktSent {
-				status.NetIO.PktUp = uint64(float64(status.NetTraffic.PktSent-lastStatus.NetTraffic.PktSent) / seconds)
-			}
-			if seconds > 0 && status.NetTraffic.PktRecv >= lastStatus.NetTraffic.PktRecv {
-				status.NetIO.PktDown = uint64(float64(status.NetTraffic.PktRecv-lastStatus.NetTraffic.PktRecv) / seconds)
-			}
-		}
-	}
+	s.collectNetworkTraffic(status, lastStatus)
 
 	// TCP/UDP connections
 	status.TcpCount, err = sys.GetTCPCount()
@@ -743,17 +708,29 @@ func (s *ServerService) AppendStatusSample(t time.Time, status *Status) {
 	} else {
 		systemMetrics.append("swap", t, 0)
 	}
-	systemMetrics.append("netUp", t, float64(status.NetIO.Up))
-	systemMetrics.append("netDown", t, float64(status.NetIO.Down))
-	systemMetrics.appendSum("trafficSentBytes", t, float64(status.NetTrafficDelta.Sent))
-	systemMetrics.appendSum("trafficRecvBytes", t, float64(status.NetTrafficDelta.Recv))
+	if !slices.Contains(status.UnavailableMetrics, "netUp") {
+		systemMetrics.append("netUp", t, float64(status.NetIO.Up))
+	}
+	if !slices.Contains(status.UnavailableMetrics, "netDown") {
+		systemMetrics.append("netDown", t, float64(status.NetIO.Down))
+	}
+	if !slices.Contains(status.UnavailableMetrics, "netTraffic") {
+		systemMetrics.appendSum("trafficSentBytes", t, float64(status.NetTrafficDelta.Sent))
+	}
+	if !slices.Contains(status.UnavailableMetrics, "netTraffic") {
+		systemMetrics.appendSum("trafficRecvBytes", t, float64(status.NetTrafficDelta.Recv))
+	}
 	systemMetrics.append("diskRead", t, float64(status.DiskIO.Read))
 	systemMetrics.append("diskWrite", t, float64(status.DiskIO.Write))
 	if status.Disk.Total > 0 {
 		systemMetrics.append("diskUsage", t, float64(status.Disk.Current)*100.0/float64(status.Disk.Total))
 	}
-	systemMetrics.append("pktUp", t, float64(status.NetIO.PktUp))
-	systemMetrics.append("pktDown", t, float64(status.NetIO.PktDown))
+	if !slices.Contains(status.UnavailableMetrics, "pktUp") {
+		systemMetrics.append("pktUp", t, float64(status.NetIO.PktUp))
+	}
+	if !slices.Contains(status.UnavailableMetrics, "pktDown") {
+		systemMetrics.append("pktDown", t, float64(status.NetIO.PktDown))
+	}
 	systemMetrics.append("tcpCount", t, float64(status.TcpCount))
 	systemMetrics.append("udpCount", t, float64(status.UdpCount))
 	online := 0
@@ -2518,4 +2495,8 @@ func (s *ServerService) GetNewmlkem768() (any, error) {
 	}
 
 	return keyPair, nil
+}
+
+func (s *Status) MetricAvailable(key string) bool {
+	return s != nil && !slices.Contains(s.UnavailableMetrics, key)
 }

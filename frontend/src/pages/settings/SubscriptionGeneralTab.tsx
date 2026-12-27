@@ -22,7 +22,8 @@ const remoteSourceBadge = (value: string) => (
 );
 
 export default function SubscriptionGeneralTab({ allSetting, updateSetting }: SubscriptionGeneralTabProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const fa = i18n.language.startsWith('fa');
   const navigate = useNavigate();
   const { isMobile } = useMediaQuery();
 
@@ -35,6 +36,12 @@ export default function SubscriptionGeneralTab({ allSetting, updateSetting }: Su
           <>
             <SettingListItem paddings="small" title={t('pages.settings.subEnable')} description={t('pages.settings.subEnableDesc')}>
               <Switch checked={allSetting.subEnable} onChange={(v) => updateSetting({ subEnable: v })} />
+            </SettingListItem>
+            <SettingListItem paddings="small" title={fa ? 'نمایش آخرین روز اعتبار ماهانه' : 'Show last valid day'} description={fa ? 'برای تمدید ساعت صفر روز اول ماه، در هدر ساب آخرین ثانیهٔ ماه قبل نمایش داده می‌شود. زمان قطع تغییر نمی‌کند.' : 'Show the previous second for first-of-month midnight renewals. Does not change actual expiry.'}>
+              <Switch checked={allSetting.subCalendarExpireInclusive} onChange={(v) => updateSetting({ subCalendarExpireInclusive: v })} />
+            </SettingListItem>
+            <SettingListItem paddings="small" title={fa ? 'نمایش علت رد دستگاه در ساب' : 'HWID rejection profile'} description={fa ? 'اگر دستگاه مجاز نباشد، به‌جای خطای ۴۰۴ یک پروفایل غیرقابل اتصال می‌فرستد که ممکن است جایگزین لیست قبلی شود.' : 'Replace rejected subscriptions with an unusable status profile instead of HTTP 404. Apps may replace saved nodes.'}>
+              <Switch checked={allSetting.subHwidRejectWithConfig} onChange={(v) => updateSetting({ subHwidRejectWithConfig: v })} />
             </SettingListItem>
             <SettingListItem paddings="small" title={t('pages.settings.subJsonEnableTitle')} description={t('pages.settings.subJsonEnable')}>
               <Switch checked={allSetting.subJsonEnable} onChange={(v) => updateSetting({ subJsonEnable: v })} />

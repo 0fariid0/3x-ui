@@ -402,25 +402,35 @@ func dedupeEmails(emails []string) []string {
 }
 
 // subs handles HTTP requests for subscription links, returning either HTML page or base64-encoded subscription data.
+var incyUA = regexp.MustCompile(`(?i)\bincy\b`)
+
 func (a *SUBController) subs(c *gin.Context) {
 	userAgent := c.GetHeader("User-Agent")
 	if a.maybeServeSubInfo(c) {
 		logSubscriptionRoute(userAgent, "info")
 		return
 	}
-	if a.maybeServeSubPage(c) {
+	format := strings.TrimSpace(c.Query("format"))
+	loon := strings.EqualFold(format, "loon") || format == "" && strings.HasPrefix(strings.ToLower(userAgent), "loon/")
+	if !loon && a.maybeServeSubPage(c) {
 		logSubscriptionRoute(userAgent, "html")
 		return
 	}
-	if !a.enforceHwid(c) {
+	mode := hwidLinks
+	if !loon && shouldAutoServeClash(a.subClashAutoDetect, a.clashEnabled, false, userAgent, a.clashUserAgent) {
+		mode = hwidClash
+	} else if !loon && shouldAutoServeJson(a.jsonAutoDetect, a.jsonEnabled, false, userAgent, a.jsonUserAgent) {
+		mode = hwidJSONArray
+	}
+	if !a.enforceHwid(c, mode) {
 		return
 	}
-	if shouldAutoServeClash(a.subClashAutoDetect, a.clashEnabled, false, userAgent, a.clashUserAgent) && a.serveClashBody(c, false) {
+	if mode == hwidClash && a.serveClashBody(c, false) {
 		a.recordSubscriptionFetch(c)
 		logSubscriptionRoute(userAgent, "clash")
 		return
 	}
-	if shouldAutoServeJson(a.jsonAutoDetect, a.jsonEnabled, false, userAgent, a.jsonUserAgent) && a.serveJsonBody(c, true, "application/json; charset=utf-8", false) {
+	if mode == hwidJSONArray && a.serveJsonBody(c, true, "application/json; charset=utf-8", false) {
 		a.recordSubscriptionFetch(c)
 		logSubscriptionRoute(userAgent, "json")
 		return
@@ -431,24 +441,29 @@ func (a *SUBController) subs(c *gin.Context) {
 	subReq := a.subService.ForRequest(host)
 	subReq.SetNameMode(c.Query("name"))
 	subReq.subscriptionBody = true
+	subReq.loon = loon
 	subs, _, _, traffic, err := subReq.getSubs(subId)
 	if err != nil || len(subs) == 0 {
 		writeSubError(c, err)
 	} else {
 		a.recordSubscriptionAccess(c, subId, "raw")
 		var result strings.Builder
-		for _, sub := range subs {
-			result.WriteString(sub)
-			result.WriteString("\n")
-		}
+		if loon {
+			result.WriteString(loonSubscription(subs))
+		} else {
+			for _, sub := range subs {
+				result.WriteString(sub)
+				result.WriteString("\n")
+			}
 
+		}
 		// Add headers
-		header := fmt.Sprintf("upload=%d; download=%d; total=%d; expire=%d", traffic.Up, traffic.Down, traffic.Total, traffic.ExpiryTime/1000)
+		header := subReq.subscriptionUserinfo(traffic)
 		// Never expose the subscription request URL as profile metadata. Only an
 		// explicitly configured profile URL is safe to send to clients.
 		a.ApplyCommonHeaders(c, header, a.updateInterval, a.subTitle, a.subSupportUrl, a.subProfileUrl, a.subAnnounce, a.subEnableRouting, a.subRoutingRules, a.subHideSettings)
 
-		if a.subIncyEnableRouting && a.subIncyRoutingRules != "" {
+		if !loon && incyUA.MatchString(userAgent) && a.subIncyEnableRouting && a.subIncyRoutingRules != "" {
 			incyRules, _, err := resolveIncyRoutingSource(a.subIncyRoutingRules)
 			if err == nil && strings.TrimSpace(incyRules) != "" {
 				result.WriteString(incyRules)
@@ -459,7 +474,7 @@ func (a *SUBController) subs(c *gin.Context) {
 		if a.subEncrypt {
 			c.String(200, base64.StdEncoding.EncodeToString([]byte(result.String())))
 		} else {
-			c.String(200, result.String())
+			c.Data(200, "text/plain; charset=utf-8", []byte(result.String()))
 		}
 		a.recordSubscriptionFetch(c)
 	}
@@ -654,7 +669,7 @@ func (a *SUBController) subPageContext(page PageData) map[string]any {
 	}
 }
 
-func (a *SUBController) enforceHwid(c *gin.Context) bool {
+func (a *SUBController) enforceHwid(c *gin.Context, format hwidResponseFormat) bool {
 	req := service.HwidRequest{
 		Hwid:        c.GetHeader("X-HWID"),
 		UserAgent:   c.GetHeader("User-Agent"),
@@ -673,11 +688,11 @@ func (a *SUBController) enforceHwid(c *gin.Context) bool {
 		writeSubError(c, err)
 		return false
 	}
-	applyHwidHeaders(c, result)
 	if !result.Allowed {
-		c.Status(http.StatusNotFound)
+		a.writeHwidRejection(c, result, format)
 		return false
 	}
+	applyHwidHeaders(c, result)
 	return true
 }
 
@@ -765,7 +780,7 @@ func (a *SUBController) loadSubTemplate(themeDir string) (*template.Template, er
 // subJsons handles HTTP requests for JSON subscription configurations.
 func (a *SUBController) subJsons(c *gin.Context) {
 	if strings.EqualFold(c.Query("view"), "raw") {
-		if !a.enforceHwid(c) {
+		if !a.enforceHwid(c, hwidJSON) {
 			return
 		}
 		if !a.serveJsonBody(c, a.jsonAlwaysArray, "application/json; charset=utf-8", true) {
@@ -777,7 +792,7 @@ func (a *SUBController) subJsons(c *gin.Context) {
 	if a.maybeServeSubPage(c) {
 		return
 	}
-	if !a.enforceHwid(c) {
+	if !a.enforceHwid(c, hwidJSON) {
 		return
 	}
 	a.serveJson(c, a.jsonAlwaysArray, "text/plain; charset=utf-8")
@@ -813,7 +828,7 @@ func (a *SUBController) serveJsonBody(c *gin.Context, alwaysReturnArray bool, co
 
 func (a *SUBController) subClashs(c *gin.Context) {
 	if strings.EqualFold(c.Query("view"), "raw") {
-		if !a.enforceHwid(c) {
+		if !a.enforceHwid(c, hwidClash) {
 			return
 		}
 		if !a.serveClashBody(c, true) {
@@ -825,7 +840,7 @@ func (a *SUBController) subClashs(c *gin.Context) {
 	if a.maybeServeSubPage(c) {
 		return
 	}
-	if !a.enforceHwid(c) {
+	if !a.enforceHwid(c, hwidClash) {
 		return
 	}
 	if !a.serveClashBody(c, false) {
@@ -901,6 +916,9 @@ func (a *SUBController) ApplyCommonHeaders(
 		c.Writer.Header().Set("Announce", "base64:"+base64.StdEncoding.EncodeToString([]byte(profileAnnounce)))
 	}
 
+	if c.Request != nil && incyUA.MatchString(c.GetHeader("User-Agent")) {
+		return
+	}
 	// Advanced (Happ). Routing stays independent of the enable flag; remote
 	// values come only from the validated cache and never delay this response.
 	rules, remote, routingErr := resolveRoutingSource(remoteRoutingHapp, profileRoutingRules)

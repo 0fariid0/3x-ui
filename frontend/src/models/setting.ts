@@ -97,6 +97,10 @@ export class AllSetting {
   subJsonFinalMask = '';
   subThemeDir = '';
   subHideSettings = false;
+  networkTrafficInterface = '';
+  networkTrafficMode = 'legacy';
+  subCalendarExpireInclusive = false;
+  subHwidRejectWithConfig = false;
 
   timeLocation = 'Local';
 

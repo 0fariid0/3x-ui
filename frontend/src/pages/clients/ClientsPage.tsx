@@ -578,7 +578,8 @@ export default function ClientsPage() {
   const editFromQuery = searchParams.get('edit');
   const handledEditQuery = useRef<string | null>(null);
   useEffect(() => {
-    if (!editFromQuery || handledEditQuery.current === editFromQuery) return;
+    if (!editFromQuery) { handledEditQuery.current = null; return; }
+    if (handledEditQuery.current === editFromQuery) return;
     handledEditQuery.current = editFromQuery;
     void onEdit(editFromQuery).finally(() => {
       setSearchParams((current) => {

@@ -131,6 +131,10 @@ type AllSetting struct {
 	SubJsonFinalMask            string `json:"subJsonFinalMask" form:"subJsonFinalMask"`
 	SubThemeDir                 string `json:"subThemeDir" form:"subThemeDir"`
 	SubHideSettings             bool   `json:"subHideSettings" form:"subHideSettings"`
+	NetworkTrafficInterface     string `json:"networkTrafficInterface" form:"networkTrafficInterface"`
+	NetworkTrafficMode          string `json:"networkTrafficMode" form:"networkTrafficMode"`
+	SubCalendarExpireInclusive  bool   `json:"subCalendarExpireInclusive" form:"subCalendarExpireInclusive"`
+	SubHwidRejectWithConfig     bool   `json:"subHwidRejectWithConfig" form:"subHwidRejectWithConfig"`
 
 	LdapEnable             bool   `json:"ldapEnable" form:"ldapEnable"`
 	LdapHost               string `json:"ldapHost" form:"ldapHost"`

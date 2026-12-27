@@ -51,6 +51,7 @@ func NewServerController(g *gin.RouterGroup) *ServerController {
 // initRouter sets up the routes for server status, Xray management, and utility endpoints.
 func (a *ServerController) initRouter(g *gin.RouterGroup) {
 	g.GET("/status", a.status)
+	g.GET("/networkInterfaces", a.getNetworkInterfaces)
 	g.GET("/localTraffic", a.localTraffic)
 	g.POST("/localTraffic/name", a.saveLocalName)
 	g.GET("/siteProbes", a.getSiteProbes)
@@ -590,4 +591,9 @@ func (a *ServerController) setClientIps(c *gin.Context) {
 	}
 	err := (&service.InboundService{}).MergeInboundClientIps(ips)
 	jsonMsg(c, "Client IPs merged", err)
+}
+
+func (a *ServerController) getNetworkInterfaces(c *gin.Context) {
+	interfaces, err := a.serverService.GetNetworkInterfaces()
+	jsonObj(c, interfaces, err)
 }

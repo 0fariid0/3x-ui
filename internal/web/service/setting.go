@@ -106,6 +106,10 @@ var defaultValueMap = map[string]string{
 	"subEnableRouting":              "false",
 	"subRoutingRules":               "",
 	"subHideSettings":               "false",
+	"networkTrafficInterface":       "",
+	"networkTrafficMode":            "legacy",
+	"subCalendarExpireInclusive":    "false",
+	"subHwidRejectWithConfig":       "false",
 	"subIncyEnableRouting":          "false",
 	"subIncyRoutingRules":           "",
 	"subStreisandEnableRouting":     "true",
@@ -1543,8 +1547,24 @@ func (s *SettingService) UpdateAllSetting(allSetting *entity.AllSetting, clears 
 		for _, st := range existing {
 			byKey[st.Key] = st
 		}
+		if err := validateNetworkTrafficSettings(allSetting); err != nil {
+			return err
+		}
+		prev := networkTrafficConfig{}
+		if x := byKey["networkTrafficMode"]; x != nil {
+			prev.mode = x.Value
+		}
+		if x := byKey["networkTrafficInterface"]; x != nil {
+			prev.iface = x.Value
+		}
+		if err := validateNetworkTrafficInterfaceChange(allSetting, prev); err != nil {
+			return err
+		}
 		for _, field := range fields {
 			key := field.Tag.Get("json")
+			if allSetting.NetworkTrafficMode == "" && (key == "networkTrafficMode" || key == "networkTrafficInterface") {
+				continue
+			}
 			fieldV := v.FieldByName(field.Name)
 			value := fmt.Sprint(fieldV.Interface())
 			if st, ok := byKey[key]; ok {
@@ -1847,4 +1867,12 @@ func (s *SettingService) GetFactoryDefaults() map[string]string {
 		}
 	}
 	return result
+}
+
+func (s *SettingService) GetSubHwidRejectWithConfig() (bool, error) {
+	return s.getBool("subHwidRejectWithConfig")
+}
+
+func (s *SettingService) GetSubCalendarExpireInclusive() (bool, error) {
+	return s.getBool("subCalendarExpireInclusive")
 }

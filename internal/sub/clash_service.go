@@ -67,7 +67,7 @@ func (s *SubClashService) GetClashNamed(subId string, host string, nameMode stri
 				"rules":        []string{"MATCH,PROXY"},
 			}
 			traffic, _ := subReq.AggregateTrafficByEmails([]string{maintenanceClient.Email})
-			header := fmt.Sprintf("upload=%d; download=%d; total=%d; expire=%d", traffic.Up, traffic.Down, traffic.Total, traffic.ExpiryTime/1000)
+			header := subReq.subscriptionUserinfo(traffic)
 			b, err := yaml.Marshal(config)
 			return string(b), header, err
 		}
@@ -162,7 +162,7 @@ func (s *SubClashService) GetClashNamed(subId string, host string, nameMode stri
 		return "", "", err
 	}
 
-	header := fmt.Sprintf("upload=%d; download=%d; total=%d; expire=%d", traffic.Up, traffic.Down, traffic.Total, traffic.ExpiryTime/1000)
+	header := subReq.subscriptionUserinfo(traffic)
 	return string(finalYAML), header, nil
 }
 

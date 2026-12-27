@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentType, CSSProperties } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
+import QuickFind from './QuickFind';
+import { SearchOutlined } from '@ant-design/icons';
 import { Drawer, Layout, Menu } from 'antd';
 import type { MenuProps } from 'antd';
 import {
@@ -212,7 +214,20 @@ export default function AppSidebar() {
     navigate(key);
   }, [navigate]);
 
+  const [find,setFind] = useState(false);
+  useEffect(()=>{
+    function key(e:KeyboardEvent){
+      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){
+        e.preventDefault();
+        if(!e.repeat){setDrawerOpen(false);setFind(v=>!v);}
+      }
+    }
+    window.addEventListener('keydown',key);
+    return ()=>window.removeEventListener('keydown',key);
+  },[]);
+  const searchItem = {key:'quick-find',icon:<SearchOutlined/>,label:t('search'),title:'Ctrl + K'};
   const onMenuClick = useCallback<NonNullable<MenuProps['onClick']>>(({ key }) => {
+    if(key==='quick-find'){setFind(true);return;}
     openLink(String(key));
   }, [openLink]);
 
@@ -237,6 +252,10 @@ export default function AppSidebar() {
       onMouseEnter={() => updateHovered(true)}
       onMouseLeave={() => updateHovered(false)}
     >
+      {find && <QuickFind close={()=>setFind(false)} go={openLink} pages={[
+        ...navItems,
+        ...[...settingsChildren,...xrayChildren].flatMap(item=>item && 'label' in item && typeof item.label==='string' && item.key ? [{key:String(item.key),title:item.label}]:[])
+      ]}/>}
       <Layout.Sider
         theme={currentTheme}
         width={220}
@@ -273,7 +292,7 @@ export default function AppSidebar() {
           openKeys={railCollapsed ? undefined : openKeys}
           onOpenChange={(keys) => setOpenKeys(keys as string[])}
           className="sider-nav"
-          items={toMenuItems(navItems)}
+          items={[searchItem,...(toMenuItems(navItems)??[])]}
           onClick={onMenuClick}
         />
         <Menu
@@ -338,7 +357,7 @@ export default function AppSidebar() {
           openKeys={openKeys}
           onOpenChange={(keys) => setOpenKeys(keys as string[])}
           className="drawer-menu drawer-nav"
-          items={toMenuItems(navItems)}
+          items={[searchItem,...(toMenuItems(navItems)??[])]}
           onClick={(info) => { onMenuClick(info); setDrawerOpen(false); }}
         />
         <Menu

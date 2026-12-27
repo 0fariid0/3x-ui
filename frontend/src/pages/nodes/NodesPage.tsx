@@ -56,6 +56,7 @@ export default function NodesPage() {
   const [messageApi, messageContextHolder] = message.useMessage();
   useEffect(() => { setMessageInstance(messageApi); }, [messageApi]);
 
+  const [bits,setBits]=useState(false);
   const { nodes, loading, fetched, fetchError, refetch, totals } = useNodesQuery();
   const { create, update, remove, setEnable, testConnection, fetchFingerprint, fetchInbounds, probe, updatePanels } = useNodeMutations();
 
@@ -68,6 +69,9 @@ export default function NodesPage() {
     staleTime: 5 * 60 * 1000,
   });
 
+  const activeNodes=nodes.filter(n=>n.enable && n.status==='online' && !n.transitive && n.netUp!=null && n.netDown!=null);
+  const rate=(key:'netUp'|'netDown')=>(activeNodes.reduce((total,n)=>total+(n[key]??0),0)*(bits?8:1)/1e6).toFixed(2);
+  const persian=useTranslation().i18n.language.startsWith('fa');
   const [formOpen, setFormOpen] = useState(false);
   const [formMode, setFormMode] = useState<'add' | 'edit'>('add');
   const [formNode, setFormNode] = useState<NodeRecord | null>(null);
@@ -273,6 +277,12 @@ export default function NodesPage() {
                           />
                         </Col>
                       </Row>
+                      {!!activeNodes.length && <div style={{display:'flex',alignItems:'center',flexWrap:'wrap',gap:12,marginTop:12}}>
+                        <span>{persian?'سرعت نودهای مستقیم':'Direct node speed'} ({activeNodes.length})</span>
+                        <b dir="ltr" style={{color:'var(--ant-color-primary-text)'}}>↑ {rate('netUp')}</b>
+                        <b dir="ltr" style={{color:'var(--ant-color-success-text)'}}>↓ {rate('netDown')}</b>
+                        <Button size="small" onClick={()=>setBits(v=>!v)}>{bits?'Mbps':'MB/s'}</Button>
+                      </div>}
                     </Card>
                   </Col>
 

@@ -13,6 +13,8 @@ export const NodeRecordSchema = z.object({
   enable: z.boolean().optional(),
   status: z.string().optional(),
   latencyMs: z.number().optional(),
+  netUp: z.number().optional(),
+  netDown: z.number().optional(),
   cpuPct: z.number().optional(),
   memPct: z.number().optional(),
   xrayVersion: z.string().optional(),

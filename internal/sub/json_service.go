@@ -130,7 +130,7 @@ func (s *SubJsonService) GetJsonNamed(subId string, host string, alwaysReturnArr
 		if subReq.maintenanceFallbackOnly() {
 			configArray = append(configArray, s.maintenanceFallbackConfigs(subReq)...)
 			traffic, _ := subReq.AggregateTrafficByEmails([]string{maintenanceClient.Email})
-			header = fmt.Sprintf("upload=%d; download=%d; total=%d; expire=%d", traffic.Up, traffic.Down, traffic.Total, traffic.ExpiryTime/1000)
+			header = subReq.subscriptionUserinfo(traffic)
 			if len(configArray) == 1 && !alwaysReturnArray {
 				finalJson, _ := json.MarshalIndent(configArray[0], "", "  ")
 				return string(finalJson), header, nil
@@ -207,7 +207,7 @@ func (s *SubJsonService) GetJsonNamed(subId string, host string, alwaysReturnArr
 		finalJson, _ = json.MarshalIndent(configArray, "", "  ")
 	}
 
-	header = fmt.Sprintf("upload=%d; download=%d; total=%d; expire=%d", traffic.Up, traffic.Down, traffic.Total, traffic.ExpiryTime/1000)
+	header = subReq.subscriptionUserinfo(traffic)
 	return string(finalJson), header, nil
 }
 
