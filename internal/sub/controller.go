@@ -85,9 +85,11 @@ type SUBController struct {
 }
 
 type subControllerConfig struct {
-	subPath      string
-	subJsonPath  string
-	subClashPath string
+	aliases          bool
+	dnsBlock, policy string
+	subPath          string
+	subJsonPath      string
+	subClashPath     string
 
 	subClashAutoDetect     bool
 	subClashUserAgentRegex string
@@ -296,13 +298,14 @@ func NewSUBController(g *gin.RouterGroup, options ...SUBControllerOption) *SUBCo
 
 		subTemplateCache: map[string]*cachedSubTemplate{},
 	}
-	a.initRouter(g)
+	a.subJsonService.configureProfile(config.dnsBlock, config.policy)
+	a.initRouter(g, config.aliases)
 	return a
 }
 
 // initRouter registers HTTP routes for subscription links and JSON endpoints
 // on the provided router group.
-func (a *SUBController) initRouter(g *gin.RouterGroup) {
+func (a *SUBController) initRouter(g *gin.RouterGroup, aliases bool) {
 	g = g.Group("", subRateLimitGuard(a.rateLimiter, a.trustedProxyCIDRs))
 	gLink := g.Group(a.subPath)
 	gLink.GET(":subid", a.subs)
@@ -321,6 +324,16 @@ func (a *SUBController) initRouter(g *gin.RouterGroup) {
 		gClash.GET(":subid", a.subClashs)
 		gClash.HEAD(":subid", a.subClashs)
 		gClash.GET(":subid/usage", a.usageHistory)
+		if aliases {
+			for _, path := range []string{"/mihomo/", "/clash-legacy/"} {
+				if owner := a.configuredSubscriptionPathOwner(path); owner != "" {
+					continue
+				}
+				handler := func(c *gin.Context) { c.Set("legacyClash", path == "/clash-legacy/"); a.subClashs(c) }
+				g.GET(path+":subid", handler)
+				g.HEAD(path+":subid", handler)
+			}
+		}
 	}
 }
 
@@ -859,7 +872,7 @@ func (a *SUBController) subClashs(c *gin.Context) {
 func (a *SUBController) serveClashBody(c *gin.Context, rawDownload bool) bool {
 	subId := c.Param("subid")
 	_, host, _, _ := a.subService.ResolveRequest(c)
-	clashSub, header, err := a.subClashService.GetClashNamed(subId, host, c.Query("name"))
+	clashSub, header, err := a.subClashService.renderClash(subId, host, c.Query("name"), c.GetBool("legacyClash"))
 	if err != nil {
 		writeSubError(c, err)
 		return true
@@ -943,4 +956,20 @@ func (a *SUBController) ApplyCommonHeaders(
 
 func WithSUBRateLimit(l *subRateLimiter, trusted string) SUBControllerOption {
 	return func(c *subControllerConfig) { c.rateLimiter = l; c.trustedProxyCIDRs = trusted }
+}
+func sameSubscriptionPath(left, right string) bool {
+	return strings.Trim(left, "/") == strings.Trim(right, "/")
+}
+
+func (a *SUBController) configuredSubscriptionPathOwner(candidate string) string {
+	if sameSubscriptionPath(candidate, a.subPath) {
+		return "raw subscription"
+	}
+	if a.jsonEnabled && sameSubscriptionPath(candidate, a.subJsonPath) {
+		return "JSON subscription"
+	}
+	if a.clashEnabled && sameSubscriptionPath(candidate, a.subClashPath) {
+		return "Clash subscription"
+	}
+	return ""
 }

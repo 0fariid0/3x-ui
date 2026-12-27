@@ -74,7 +74,8 @@ function readJson<T>(raw: string, fallback: T): T {
 }
 
 export default function SubscriptionFormatsTab({ allSetting, updateSetting }: SubscriptionFormatsTabProps) {
-  const { t } = useTranslation();
+  const { t,i18n } = useTranslation();
+  const fa=i18n.language.startsWith('fa');
   const { isMobile } = useMediaQuery();
 
   const muxEnabled = allSetting.subJsonMux !== '';
@@ -165,6 +166,15 @@ export default function SubscriptionFormatsTab({ allSetting, updateSetting }: Su
                   </span>
                 )}
               >
+                <SettingListItem paddings="small" title={fa?'مسیریابی در کانفیگ JSON':'JSON policy'} description={fa?'پروفایل JSON یا لینک تنظیمات Happ و INCY. در صورت تکمیل، جایگزین قوانین و DNS پیش‌فرض ساب می‌شود. برای بازگشت خالی کنید.':'Paste an inline profile or Happ/INCY routing link. Overrides subscription rules and DNS. Clear to revert.'}>
+                  <Input.TextArea dir="ltr" spellCheck={false} autoSize={{minRows:2,maxRows:6}} value={allSetting.subJsonPolicy}
+                    placeholder={'{"DirectSites":["domain:example.org"],"BlockIp":["geoip:private"]}'}
+                    onChange={e=>updateSetting({subJsonPolicy:e.target.value})}/>
+                </SettingListItem>
+                <SettingListItem paddings="small" title={fa?'DNS پیشرفته':'Advanced DNS'} description={fa?'لیست سرورها یا شیء کامل DNS. اولویت با این مقدار است.':'Server list or full DNS object. Takes priority over the routing profile.'}>
+                  <Input.TextArea dir="ltr" spellCheck={false} autoSize={{minRows:2,maxRows:6}} value={allSetting.subJsonDnsBlock}
+                    placeholder={'["1.1.1.1","9.9.9.9"]'} onChange={e=>updateSetting({subJsonDnsBlock:e.target.value})}/>
+                </SettingListItem>
                 <SettingListItem paddings="small" title={<>JSON {t('pages.settings.subPath')}</>} description={t('pages.settings.subPathDesc')}>
                   <Input
                     value={allSetting.subJsonPath}
@@ -214,6 +224,11 @@ export default function SubscriptionFormatsTab({ allSetting, updateSetting }: Su
                   </span>
                 )}
               >
+                <SettingListItem paddings="small" title="Mihomo · Clash Legacy" description={<>
+                  {fa?'مسیرهای اضافی با همان شناسه ساب؛ نسخه قدیمی فقط پروکسی‌های سازگار را با قوانین پیش‌فرض ارائه می‌کند.':'Additional paths using the same ID. Legacy uses compatible proxies and default rules only.'}
+                  <div dir="ltr"><code>/mihomo/</code> · <code>/clash-legacy/</code></div></>}>
+                  <Switch checked={allSetting.subClashAliases} onChange={subClashAliases=>updateSetting({subClashAliases})}/>
+                </SettingListItem>
                 <SettingListItem paddings="small" title={<>Clash {t('pages.settings.subPath')}</>} description={t('pages.settings.subPathDesc')}>
                   <Input
                     value={allSetting.subClashPath}
@@ -221,6 +236,11 @@ export default function SubscriptionFormatsTab({ allSetting, updateSetting }: Su
                     onChange={(e) => updateSetting({ subClashPath: sanitizePath(e.target.value) })}
                     onBlur={() => updateSetting({ subClashPath: normalizePath(allSetting.subClashPath) })}
                   />
+                </SettingListItem>
+                <SettingListItem paddings="small" title="Mihomo · Clash Legacy" description={<>
+                  {fa?'مسیرهای اضافی با همان شناسه ساب؛ نسخه قدیمی فقط پروکسی‌های سازگار را با قوانین پیش‌فرض ارائه می‌کند.':'Additional paths using the same ID. Legacy uses compatible proxies and default rules only.'}
+                  <div dir="ltr"><code>/mihomo/</code> · <code>/clash-legacy/</code></div></>}>
+                  <Switch checked={allSetting.subClashAliases} onChange={subClashAliases=>updateSetting({subClashAliases})}/>
                 </SettingListItem>
                 <SettingListItem paddings="small" title={<>Clash {t('pages.settings.subURI')}</>} description={t('pages.settings.subURIDesc')}>
                   <Input

@@ -36,6 +36,7 @@ import {
   DownloadOutlined,
   EditOutlined,
   FilterOutlined,
+  TableOutlined,
   InfoCircleOutlined,
   LinkOutlined,
   MoreOutlined,
@@ -1083,8 +1084,48 @@ export default function ClientsPage() {
         </Tooltip>
       ),
     },
+    ...(['lastOnline','lastSubFetch'] as const).map(field=>({
+      key:field,title:t(field),width:180,
+      render:(_:unknown,row:ClientRecord)=>{
+        const value=row.traffic?.[field];
+        return value ? <bdi>{IntlUtil.formatDate(value,datepicker)}</bdi> : '—';
+      }
+    })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
   ], [t, pinningEmail, onTogglePin, togglingEmail, clientBucket, isOnline, onlineInboundsByEmail, inboundLabelsByTag, inboundsById, filters, allGroups, datepicker, trafficDiff, clientSpeed]);
+
+  const columnStorage='fara.clients.columns.v1';
+  type Preferences=Record<string,{hidden?:boolean;width?:number}>;
+  const defaults:Preferences={lastOnline:{hidden:true},lastSubFetch:{hidden:true}};
+  const [prefs,setPrefs]=useState<Preferences>(()=>{
+    try {
+      const parsed=JSON.parse(localStorage.getItem(columnStorage)||'null');
+      if(parsed && typeof parsed==='object' && !Array.isArray(parsed)) return parsed;
+    } catch { /* private browsing */ }
+    return defaults;
+  });
+  useEffect(()=>{
+    try {localStorage.setItem(columnStorage,JSON.stringify(prefs));}catch { /* session only */ }
+  },[prefs]);
+  const locked=(key:string)=>key==='email'||key==='actions';
+  const widthFor=(key:string,base:number)=>Math.max(Math.min(base,120),Math.min(520,Number(prefs[key]?.width)||base));
+  const shown=columns.filter(col=>locked(String(col.key))||!prefs[String(col.key)]?.hidden)
+    .map(col=>({...col,width:widthFor(String(col.key),Number(col.width)||150)}));
+  const picker=<div style={{maxHeight:'56vh',overflowY:'auto',width:300,maxWidth:'78vw'}}>
+    {columns.map(col=>{
+      const key=String(col.key);
+      const base=Number(col.width)||150;
+      const label=String(col.title);
+      const hidden=!locked(key)&&!!prefs[key]?.hidden;
+      return <div key={key} style={{display:'grid',gridTemplateColumns:'1fr 100px 32px',alignItems:'center',gap:6,paddingBlock:5}}>
+        <Checkbox checked={!hidden} disabled={locked(key)} onChange={e=>setPrefs({...prefs,[key]:{...prefs[key],hidden:!e.target.checked}})}>{label}</Checkbox>
+        <input style={{width:'100%',accentColor:'#1677ff'}} aria-label={label} type="range" min={Math.min(base,120)} max={520} step={1} value={widthFor(key,base)} disabled={hidden}
+          onChange={e=>setPrefs({...prefs,[key]:{...prefs[key],width:Number(e.target.value)}})}/>
+        <small>{widthFor(key,base)}</small>
+      </div>;
+    })}
+    <Button size="small" block onClick={()=>setPrefs(defaults)}>{fa?'بازگشت به پیش‌فرض':'Reset columns'}</Button>
+  </div>;
 
   const tablePagination = {
     current: currentPage,
@@ -1382,6 +1423,9 @@ export default function ClientsPage() {
                       }
                     >
                       <div className={isMobile ? 'filter-bar mobile' : 'filter-bar'}>
+                        {!isMobile && <Popover trigger="click" placement="bottom" content={picker}>
+                          <Button icon={<TableOutlined/>}>{fa?'ستون‌ها':'Columns'}</Button>
+                        </Popover>}
                         <Input
                           value={searchKey}
                           onChange={(e) => setSearchKey(e.target.value)}
@@ -1504,7 +1548,7 @@ export default function ClientsPage() {
 
                       {!isMobile ? (
                         <Table<ClientRecord>
-                          columns={columns}
+                          columns={shown}
                           dataSource={sortedClients}
                           loading={transitioning}
                           rowKey="email"
@@ -1514,7 +1558,7 @@ export default function ClientsPage() {
                           rowSelection={rowSelection}
                           pagination={tablePagination}
                           size="small"
-                          scroll={{ x: 1200 }}
+                          scroll={{x:shown.reduce((sum,col)=>sum+col.width,56)}}
                           onChange={onTableChange}
                           locale={{
                             emptyText: (

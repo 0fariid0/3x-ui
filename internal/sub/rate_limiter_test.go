@@ -257,7 +257,7 @@ func TestSUBControllerRateLimitCoversAllRoutes(t *testing.T) {
 			WithSUBJsonPath("/json/"),
 			WithSUBJsonEnabled(true),
 			WithSUBClashPath("/clash/"),
-			WithSUBClashEnabled(true),
+			WithSUBClashEnabled(true), func(cfg *subControllerConfig) { cfg.aliases = true },
 		}
 		if withLimit {
 			limiter := newSubRateLimiter(1, time.Minute)
@@ -268,7 +268,7 @@ func TestSUBControllerRateLimitCoversAllRoutes(t *testing.T) {
 		return router
 	}
 
-	paths := []string{"/sub/abc", "/sub/abc/hwid-status", "/json/abc", "/clash/abc", "/sub/abc/usage", "/json/abc/usage", "/clash/abc/usage"}
+	paths := []string{"/sub/abc", "/sub/abc/hwid-status", "/json/abc", "/clash/abc", "/sub/abc/usage", "/json/abc/usage", "/clash/abc/usage", "/mihomo/abc", "/clash-legacy/abc"}
 
 	// With limit=1 the priming request consumes the slot (handler → 404); every later route rejects.
 	router := limited(true)

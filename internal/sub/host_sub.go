@@ -48,6 +48,19 @@ func (s *SubService) hostEndpointsForClient(inbound *model.Inbound, format strin
 		if !s.subscriptionLinkEnabled(clientID, h.SubscriptionLinkKey(), !h.IsDisabled) {
 			continue
 		}
+		if IsCIDR(h.Address) {
+			ips, err := RandomIPsFromCIDR(h.Address, h.CidrCount)
+			if err != nil {
+				logger.Warning("CIDR host generation failed:", err)
+				continue
+			}
+			for _, addr := range ips {
+				variant := *h
+				variant.Address = addr
+				eps = append(eps, hostToExternalProxyMap(&variant, defaultDest, inbound.Port))
+			}
+			continue
+		}
 		eps = append(eps, hostToExternalProxyMap(h, defaultDest, inbound.Port))
 	}
 	// When every Host excludes this format, preserve the legacy fallback to the

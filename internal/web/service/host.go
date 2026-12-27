@@ -37,6 +37,7 @@ func newHostGroup(h *model.Host, groupId string) *entity.HostGroup {
 		Path:                   h.Path,
 		Alpn:                   h.Alpn,
 		Fingerprint:            h.Fingerprint,
+		CidrCount:              h.CidrCount,
 		OverrideSniFromAddress: h.OverrideSniFromAddress,
 		KeepSniBlank:           h.KeepSniBlank,
 		PinnedPeerCertSha256:   h.PinnedPeerCertSha256,
@@ -244,6 +245,7 @@ func buildHostRows(groupId string, req *entity.HostGroup) []*model.Host {
 				Path:                   req.Path,
 				Alpn:                   req.Alpn,
 				Fingerprint:            req.Fingerprint,
+				CidrCount:              req.CidrCount,
 				OverrideSniFromAddress: req.OverrideSniFromAddress,
 				KeepSniBlank:           req.KeepSniBlank,
 				PinnedPeerCertSha256:   req.PinnedPeerCertSha256,
@@ -345,6 +347,17 @@ func (s *HostService) GetHostGroup(groupId string) (*entity.HostGroup, error) {
 }
 
 func (s *HostService) AddHostGroup(req *entity.HostGroup) ([]*model.Host, error) {
+	if req.CidrCount < 0 || req.CidrCount > 100 {
+		return nil, common.NewError("invalid CIDR count")
+	}
+	for _, addr := range req.Hosts {
+		if strings.Contains(addr, "/") {
+			if _, _, err := net.ParseCIDR(strings.TrimSpace(addr)); err != nil {
+				return nil, common.NewError("invalid CIDR address")
+			}
+		}
+	}
+
 	groupId := req.GroupId
 	if groupId == "" {
 		groupId = random.NumLower(16)
@@ -367,6 +380,17 @@ func (s *HostService) AddHostGroup(req *entity.HostGroup) ([]*model.Host, error)
 }
 
 func (s *HostService) UpdateHostGroup(groupId string, req *entity.HostGroup) ([]*model.Host, error) {
+	if req.CidrCount < 0 || req.CidrCount > 100 {
+		return nil, common.NewError("invalid CIDR count")
+	}
+	for _, addr := range req.Hosts {
+		if strings.Contains(addr, "/") {
+			if _, _, err := net.ParseCIDR(strings.TrimSpace(addr)); err != nil {
+				return nil, common.NewError("invalid CIDR address")
+			}
+		}
+	}
+
 	created := buildHostRows(groupId, req)
 
 	err := database.GetDB().Transaction(func(tx *gorm.DB) error {

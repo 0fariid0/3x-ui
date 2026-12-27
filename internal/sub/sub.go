@@ -292,7 +292,10 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 		}
 	}
 
-	s.sub = NewSUBController(g, WithSUBRateLimit(subRateLimiterInst, subRateTrustedCIDRs),
+	aliases, _ := s.settingService.GetSubClashAliases()
+	dnsBlock, _ := s.settingService.GetSubJsonDnsBlock()
+	policy, _ := s.settingService.GetSubJsonPolicy()
+	s.sub = NewSUBController(g, func(cfg *subControllerConfig) { cfg.aliases = aliases; cfg.dnsBlock = dnsBlock; cfg.policy = policy }, WithSUBRateLimit(subRateLimiterInst, subRateTrustedCIDRs),
 		WithSUBPath(LinksPath),
 		WithSUBJsonPath(JsonPath),
 		WithSUBClashPath(ClashPath),

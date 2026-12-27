@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/mhsanaei/3x-ui/v3/internal/util/subpolicy"
+	"github.com/mhsanaei/3x-ui/v3/internal/xray/dnsconf"
 	"net"
 	"net/http"
 	"os"
@@ -106,6 +108,9 @@ var defaultValueMap = map[string]string{
 	"subEnableRouting":              "false",
 	"subRoutingRules":               "",
 	"subHideSettings":               "false",
+	"subJsonPolicy":                 "",
+	"subJsonDnsBlock":               "",
+	"subClashAliases":               "false",
 	"subExternalUserAgent":          "",
 	"subRateLimit":                  "60",
 	"subRateLimitEnable":            "false",
@@ -1528,6 +1533,12 @@ type SecretClears struct {
 }
 
 func (s *SettingService) UpdateAllSetting(allSetting *entity.AllSetting, clears SecretClears) error {
+	if _, err := dnsconf.Parse(allSetting.SubJsonDnsBlock); err != nil {
+		return err
+	}
+	if err := subpolicy.Apply(map[string]any{}, allSetting.SubJsonPolicy); err != nil {
+		return err
+	}
 	if err := s.preserveRedactedSecrets(allSetting, clears); err != nil {
 		return err
 	}
@@ -1894,3 +1905,9 @@ func (s *SettingService) GetSubRateLimit() (int, error) { return s.getInt("subRa
 func (s *SettingService) GetSubExternalUserAgent() (string, error) {
 	return s.getString("subExternalUserAgent")
 }
+
+func (s *SettingService) GetSubClashAliases() (bool, error) { return s.getBool("subClashAliases") }
+
+func (s *SettingService) GetSubJsonDnsBlock() (string, error) { return s.getString("subJsonDnsBlock") }
+
+func (s *SettingService) GetSubJsonPolicy() (string, error) { return s.getString("subJsonPolicy") }

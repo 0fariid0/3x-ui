@@ -131,6 +131,9 @@ type AllSetting struct {
 	SubJsonFinalMask            string `json:"subJsonFinalMask" form:"subJsonFinalMask"`
 	SubThemeDir                 string `json:"subThemeDir" form:"subThemeDir"`
 	SubHideSettings             bool   `json:"subHideSettings" form:"subHideSettings"`
+	SubJsonPolicy               string `json:"subJsonPolicy" form:"subJsonPolicy"`
+	SubJsonDnsBlock             string `json:"subJsonDnsBlock" form:"subJsonDnsBlock"`
+	SubClashAliases             bool   `json:"subClashAliases" form:"subClashAliases"`
 	SubExternalUserAgent        string `json:"subExternalUserAgent" form:"subExternalUserAgent"`
 	SubRateLimit                int    `json:"subRateLimit" form:"subRateLimit"`
 	SubRateLimitEnable          bool   `json:"subRateLimitEnable" form:"subRateLimitEnable"`
@@ -420,6 +423,7 @@ type HostGroup struct {
 	Path                   string            `json:"path"`
 	Alpn                   []string          `json:"alpn"`
 	Fingerprint            string            `json:"fingerprint"`
+	CidrCount              int               `json:"cidrCount" form:"cidrCount"`
 	OverrideSniFromAddress bool              `json:"overrideSniFromAddress"`
 	KeepSniBlank           bool              `json:"keepSniBlank"`
 	PinnedPeerCertSha256   []string          `json:"pinnedPeerCertSha256"`

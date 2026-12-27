@@ -4,6 +4,8 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"github.com/mhsanaei/3x-ui/v3/internal/util/subpolicy"
+	"github.com/mhsanaei/3x-ui/v3/internal/xray/dnsconf"
 	"maps"
 	"strings"
 
@@ -19,6 +21,7 @@ var defaultJson string
 
 // SubJsonService handles JSON subscription configuration generation and management.
 type SubJsonService struct {
+	fixedDNS         bool
 	configJson       map[string]any
 	defaultOutbounds []json_util.RawMessage
 	finalMask        string
@@ -65,6 +68,9 @@ func NewSubJsonService(mux string, rules string, finalMask string, subService *S
 func (s *SubJsonService) baseConfigForRequest(subReq *SubService) map[string]any {
 	config := make(map[string]any, len(s.configJson))
 	maps.Copy(config, s.configJson)
+	if s.fixedDNS {
+		return config
+	}
 
 	resolver := service.DefaultSubJsonDNS
 	if subReq != nil && strings.TrimSpace(subReq.subJsonDns) != "" {
@@ -707,4 +713,14 @@ type ServerSetting struct {
 	Port     int    `json:"port"`
 	Flow     string `json:"flow,omitempty"`
 	Method   string `json:"method,omitempty"`
+}
+
+func (s *SubJsonService) configureProfile(dnsRaw, policy string) {
+	if strings.TrimSpace(policy) != "" && subpolicy.Apply(s.configJson, policy) == nil {
+		s.fixedDNS = true
+	}
+	if dns, err := dnsconf.Parse(dnsRaw); err == nil && dns != nil {
+		s.configJson["dns"] = dns
+		s.fixedDNS = true
+	}
 }

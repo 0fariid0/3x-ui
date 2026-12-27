@@ -58,6 +58,7 @@ function defaultsFor(host: HostRecord | null): FormShape {
     path: host?.path ?? '',
     alpn: (host?.alpn as BulkAddHostValues['alpn']) ?? [],
     fingerprint: host?.fingerprint as BulkAddHostValues['fingerprint'],
+    cidrCount: host?.cidrCount || 1,
     overrideSniFromAddress: host?.overrideSniFromAddress ?? false,
     keepSniBlank: host?.keepSniBlank ?? false,
     pinnedPeerCertSha256: host?.pinnedPeerCertSha256 ?? [],
@@ -77,7 +78,7 @@ function defaultsFor(host: HostRecord | null): FormShape {
 }
 
 export default function HostFormModal({ open, mode, host, inboundOptions, existingHosts, save, onOpenChange }: HostFormModalProps) {
-  const { t } = useTranslation();
+  const { t,i18n } = useTranslation();
   const { isMobile } = useMediaQuery();
   const methods = useForm<FormShape>({ defaultValues: defaultsFor(host) });
   const [messageApi, messageContextHolder] = message.useMessage();
@@ -206,7 +207,7 @@ export default function HostFormModal({ open, mode, host, inboundOptions, existi
                         placeholder={t('pages.hosts.selectInbound')}
                       />
                     </FormField>
-                    <FormField name="hosts" label={t('pages.hosts.fields.address')} tooltip={t('pages.hosts.hints.address')} rules={{ validate: rhfZodValidate(BulkAddHostSchema.shape.hosts) }}>
+                    <FormField name="hosts" label={t('pages.hosts.fields.address')} tooltip={t('pages.hosts.hints.address')+' · CIDR: 192.0.2.0/24, 2001:db8::/64'} rules={{ validate: rhfZodValidate(BulkAddHostSchema.shape.hosts) }}>
                       <Select
                         mode="tags"
                         options={hostOptions}
@@ -214,6 +215,11 @@ export default function HostFormModal({ open, mode, host, inboundOptions, existi
                         placeholder="1.1.1.1, cdn.example.com"
                       />
                     </FormField>
+                    {selectedHosts.some(address=>address.includes('/')) && <FormField name="cidrCount"
+                      label={i18n.language.startsWith('fa')?'تعداد IP تصادفی از هر بازه':'Random IPs per CIDR'}
+                      tooltip={i18n.language.startsWith('fa')?'در هر دریافت ساب از هر بازه تا ۱۰۰ آدرس انتخاب می‌شود.':'Up to 100 addresses per range on each refresh.'}>
+                      <InputNumber min={1} max={100} precision={0}/>
+                    </FormField>}
                     <FormField name="port" label={t('pages.hosts.fields.port')} tooltip={t('pages.hosts.hints.port')}>
                       <InputNumber min={0} max={65535} />
                     </FormField>

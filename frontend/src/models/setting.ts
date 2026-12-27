@@ -97,6 +97,9 @@ export class AllSetting {
   subJsonFinalMask = '';
   subThemeDir = '';
   subHideSettings = false;
+  subJsonPolicy = '';
+  subJsonDnsBlock = '';
+  subClashAliases = false;
   subExternalUserAgent = '';
   subRateLimit = 60;
   subRateLimitEnable = false;
