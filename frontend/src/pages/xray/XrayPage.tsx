@@ -1,3 +1,4 @@
+import {useLeaveWarning} from '@/hooks/useLeaveWarning';
 import PanelChecks from '@/components/PanelChecks';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -41,7 +42,7 @@ const SECTION_SLUGS = ['basic', 'routing', 'outbound', 'balancer', 'dns', 'advan
 type AdvKey = 'xraySetting' | 'inboundSettings' | 'outboundSettings' | 'routingRuleSettings';
 
 export default function XrayPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { isDark, isUltra, antdThemeConfig } = useTheme();
   const { isMobile } = useMediaQuery();
   const [messageApi, messageContextHolder] = message.useMessage();
@@ -100,6 +101,7 @@ export default function XrayPage() {
   const [warpOpen, setWarpOpen] = useState(false);
   const [nordOpen, setNordOpen] = useState(false);
   const [advSettings, setAdvSettings] = useState<AdvKey>('xraySetting');
+  useLeaveWarning(!saveDisabled,i18n.language.startsWith('fa'));
   const location = useLocation();
   const navigate = useNavigate();
   const pathSection = location.pathname === '/outbound' ? 'outbound' : location.pathname === '/routing' ? 'routing' : '';

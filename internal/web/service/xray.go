@@ -1,11 +1,15 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -1142,6 +1146,7 @@ func (s *XrayService) RestartXray(isForce bool) (resultErr error) {
 		return fmt.Errorf("build Xray configuration: %w", err)
 	}
 
+	var fallback *xray.Config
 	process := currentXrayProcess()
 	if process != nil && process.IsRunning() {
 		configUnchanged := process.GetConfig().Equals(xrayConfig)
@@ -1160,9 +1165,27 @@ func (s *XrayService) RestartXray(isForce bool) (resultErr error) {
 			// succeeded, so the status page has to carry the stale state.
 			return fmt.Errorf("xray %s", refused)
 		}
+		old := process.GetConfig()
+		// Never restore an old set of credentials after revocation or expiry.
+		sameAccess := reflect.DeepEqual(old.InboundConfigs, xrayConfig.InboundConfigs) && old.RelayLightMode == xrayConfig.RelayLightMode
+		if sameAccess && !configUnchanged {
+			fallback = old
+		}
+		checked := false
+		if !configUnchanged && (!reflect.DeepEqual(old.RouterConfig, xrayConfig.RouterConfig) || !reflect.DeepEqual(old.OutboundConfigs, xrayConfig.OutboundConfigs)) {
+			if err := checkCandidate(xrayConfig, process.GetXrayVersion()); err != nil {
+				return err
+			}
+			checked = true
+		}
 		if !isForce && !configUnchanged && process.GetConfig().RelayLightMode == xrayConfig.RelayLightMode && s.tryHotApply(process, xrayConfig) {
 			logger.Info("Xray config changes applied through the core API, no restart needed")
 			return nil
+		}
+		if !checked {
+			if err := checkCandidate(xrayConfig, process.GetXrayVersion()); err != nil {
+				return err
+			}
 		}
 		if err := process.Stop(); err != nil && process.IsRunning() {
 			return fmt.Errorf("stop previous Xray process: %w", err)
@@ -1174,13 +1197,64 @@ func (s *XrayService) RestartXray(isForce bool) (resultErr error) {
 	}
 
 	isManuallyStopped.Store(false)
-	process = xray.NewProcess(xrayConfig)
-	xrayState.replace(process)
-	s.xrayAPI.StatsLastValues = nil
-	if err := process.Start(); err != nil {
-		return fmt.Errorf("start Xray process: %w", err)
+	launch := func(cfg *xray.Config) error {
+		process = xray.NewProcess(cfg)
+		xrayState.replace(process)
+		s.xrayAPI.StatsLastValues = nil
+		if err := process.Start(); err != nil {
+			return fmt.Errorf("start Xray process: %w", err)
+		}
+		return process.CheckStartup(800 * time.Millisecond)
 	}
-	return process.CheckStartup(500 * time.Millisecond)
+	if err := launch(xrayConfig); err != nil {
+		if fallback == nil || process.IsRunning() {
+			return err
+		}
+		if recovery := launch(fallback); recovery != nil {
+			return fmt.Errorf("%w; recovery failed: %v", err, recovery)
+		}
+		return fmt.Errorf("previous Xray configuration restored: %w", err)
+	}
+	return nil
+}
+
+// Validate a temporary runtime copy, never the active config.json.
+func checkCandidate(cfg *xray.Config, version string) error {
+	data, err := json.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(xray.GetConfigPath()), ".candidate-*.json")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(xray.AdaptXDNS(data, version))
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, xray.GetBinaryPath(), "run", "-test", "-c", f.Name())
+	mode := "0"
+	if cfg.RelayLightMode {
+		mode = "1"
+	}
+	cmd.Env = append(os.Environ(), "FARA_CORE_RELAY_MODE="+mode)
+	w := xray.NewLogWriter()
+	cmd.Stdout = w
+	cmd.Stderr = w
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("Xray config check: %w", ctx.Err())
+		}
+		return fmt.Errorf("Xray config refused before restart (%w): %s", err, w.FailureLine())
+	}
+	return nil
 }
 
 // restartToDropClients reports whether a diff that strands clients must be

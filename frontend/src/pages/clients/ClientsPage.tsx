@@ -248,7 +248,8 @@ function sortValueFor(column: string | null, order: 'ascend' | 'descend' | null)
 }
 
 export default function ClientsPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const fa = i18n.language.startsWith("fa");
   const [searchParams, setSearchParams] = useSearchParams();
   const { isDark, isUltra, antdThemeConfig } = useTheme();
   const { datepicker } = useDatepicker();
@@ -1095,6 +1096,7 @@ export default function ClientsPage() {
   };
 
   const rowSelection = {
+    preserveSelectedRowKeys: true,
     selectedRowKeys,
     onChange: (keys: React.Key[]) => setSelectedRowKeys(keys as string[]),
   };
@@ -1108,11 +1110,28 @@ export default function ClientsPage() {
   }
 
   function selectAll(checked: boolean) {
-    setSelectedRowKeys(checked ? filteredClients.map((c) => c.email) : []);
+    setSelectedRowKeys(prev => {
+      const next = new Set(prev);
+      for (const row of filteredClients) {
+        if (checked) next.add(row.email); else next.delete(row.email);
+      }
+      return [...next];
+    });
   }
 
-  const allSelected = filteredClients.length > 0 && selectedRowKeys.length === filteredClients.length;
-  const someSelected = selectedRowKeys.length > 0 && selectedRowKeys.length < filteredClients.length;
+  const pageSelected = filteredClients.filter(row => selectedRowKeys.includes(row.email)).length;
+  const allSelected = pageSelected > 0 && pageSelected === filteredClients.length;
+  const someSelected = pageSelected > 0 && !allSelected;
+
+  function daysLeft(row: ClientRecord) {
+    const expiry = row.expiryTime || 0;
+    if (!expiry) return '∞';
+    const ms = expiry < 0 ? -expiry : expiry - Date.now();
+    if (ms <= 0) return fa ? 'منقضی' : 'Expired';
+    const days = Math.ceil(ms / 86400000);
+    const label = fa ? days.toLocaleString('fa-IR') + ' روز' : days + 'd';
+    return expiry < 0 ? label + (fa ? ' از اولین اتصال' : ' from first use') : label;
+  }
 
   function clearOneFilter<K extends keyof ClientFilters>(key: K) {
     if (key === 'expiryFrom' || key === 'expiryTo') {
@@ -1469,6 +1488,9 @@ export default function ClientsPage() {
                           dataSource={sortedClients}
                           loading={transitioning}
                           rowKey="email"
+                          onRow={record => ({onClick: e => {
+                            if (!(e.target as HTMLElement).closest('a,button,input,label,[role="button"],[role="switch"],.ant-table-selection-column,.ant-dropdown-trigger,.anticon') && !window.getSelection()?.toString()) void onShowInfo(record.email);
+                          }})}
                           rowSelection={rowSelection}
                           pagination={tablePagination}
                           size="small"
@@ -1618,6 +1640,12 @@ export default function ClientsPage() {
                                       />
                                     </div>
                                   )}
+                                  <button type="button" className="quota-pair" onClick={()=>void onShowInfo(row.email)}>
+                                    <span><small>{fa ? 'حجم باقی‌مانده' : t('pages.clients.remaining')}</small>
+                                      <bdi dir="ltr" data-tone={remainingColor(row)}>{remainingLabel(row)}</bdi></span>
+                                    <span><small>{fa ? 'زمان باقی‌مانده' : 'Days left'}</small>
+                                      <bdi data-tone={expiryColor(row)}>{daysLeft(row)}</bdi></span>
+                                  </button>
                                   <ClientTrafficCell
                                     compact
                                     up={row.traffic?.up}
