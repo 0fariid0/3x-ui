@@ -218,6 +218,7 @@ func (j *XrayTrafficJob) Run() {
 	if onlineClients == nil {
 		onlineClients = []string{}
 	}
+	service.StoreClientSpeedSnapshot(movedTraffics)
 	websocket.BroadcastTraffic(map[string]any{
 		"traffics":             traffics,
 		"clientTraffics":       movedTraffics,

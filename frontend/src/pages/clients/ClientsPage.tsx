@@ -319,7 +319,8 @@ export default function ClientsPage() {
   const [filters, setFilters] = useState<ClientFilters>(initial.filters);
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
 
-  const initialSort = SORT_OPTIONS.find((o) => o.value === initial.sort) ?? DEFAULT_SORT;
+  const savedHeader = /^header-(pinned|enable|online|email|connectedInbound|group|inboundIds|traffic|speed|remaining|duration|lastOnline|lastSubFetch):(ascend|descend)$/.exec(initial.sort);
+  const initialSort = savedHeader ? {column:'header-'+savedHeader[1],order:savedHeader[2] as 'ascend'|'descend'} : SORT_OPTIONS.find((o) => o.value === initial.sort) ?? DEFAULT_SORT;
   const [sortColumn, setSortColumn] = useState<string | null>(initialSort.column);
   const [sortOrder, setSortOrder] = useState<'ascend' | 'descend' | null>(initialSort.order);
   const [currentPage, setCurrentPage] = useState(1);
@@ -898,7 +899,14 @@ export default function ClientsPage() {
     return classes.join(' ');
   }, [isDark, isUltra]);
 
-  const onTableChange: NonNullable<TableProps<ClientRecord>['onChange']> = (pag) => {
+  const onTableChange: NonNullable<TableProps<ClientRecord>['onChange']> = (pag,_filters,sorter,extra) => {
+    if(extra.action==='sort'){
+      const next=Array.isArray(sorter)?sorter[0]:sorter;
+      setSortColumn(next?.order?headerKey(String(next.columnKey)):DEFAULT_SORT.column);
+      setSortOrder(next?.order||DEFAULT_SORT.order);
+      setCurrentPage(1);
+      return;
+    }
     if (pag?.current) setCurrentPage(pag.current);
     if (pag?.pageSize) setPageSizeChoice(pag.pageSize);
   };
@@ -1094,9 +1102,9 @@ export default function ClientsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   ], [t, pinningEmail, onTogglePin, togglingEmail, clientBucket, isOnline, onlineInboundsByEmail, inboundLabelsByTag, inboundsById, filters, allGroups, datepicker, trafficDiff, clientSpeed]);
 
-  const columnStorage='fara.clients.columns.v1';
+  const columnStorage='fara.clients.columns.v2';
   type Preferences=Record<string,{hidden?:boolean;width?:number}>;
-  const defaults:Preferences={lastOnline:{hidden:true},lastSubFetch:{hidden:true}};
+  const defaults:Preferences={lastOnline:{hidden:true},group:{hidden:true},lastSubFetch:{hidden:false}};
   const [prefs,setPrefs]=useState<Preferences>(()=>{
     try {
       const parsed=JSON.parse(localStorage.getItem(columnStorage)||'null');
@@ -1109,10 +1117,44 @@ export default function ClientsPage() {
   },[prefs]);
   const locked=(key:string)=>key==='email'||key==='actions';
   const widthFor=(key:string,base:number)=>Math.max(Math.min(base,120),Math.min(520,Number(prefs[key]?.width)||base));
-  const shown=columns.filter(col=>locked(String(col.key))||!prefs[String(col.key)]?.hidden)
-    .map(col=>({...col,width:widthFor(String(col.key),Number(col.width)||150)}));
+  const compactWidths: Record<string,number> = {pinned:68,actions:148,enable:57,online:76,email:125,connectedInbound:107,group:90,inboundIds:113,traffic:180,speed:154,remaining:100,expiryTime:108,lastOnline:146,lastSubFetch:146};
+  const visible=columns.filter(col=>!col.hidden&&(locked(String(col.key))||!prefs[String(col.key)]?.hidden));
+  const tableMin=visible.reduce((n,col)=>n+compactWidths[String(col.key)],36);
+  const [gridHost,setGridHost]=useState<HTMLDivElement|null>(null);
+  const [gridWidth,setGridWidth]=useState(0);
+  useEffect(()=>{
+    if(!gridHost)return;
+    const observer=new ResizeObserver(([entry])=>setGridWidth(Math.floor(entry.contentRect.width)));
+    observer.observe(gridHost);
+    return ()=>observer.disconnect();
+  },[gridHost]);
+  const extraSpace=Math.max(0,gridWidth-tableMin);
+  const flexWeight=(col:typeof columns[number])=>Math.max(1,widthFor(String(col.key),Number(col.width)||150)-compactWidths[String(col.key)]);
+  const weights=visible.reduce((sum,col)=>sum+flexWeight(col),0);
+  const headerKey=(key:string)=>'header-'+(key==='expiryTime'?'duration':key);
+  const activeHeader=visible.find(col=>headerKey(String(col.key))===sortColumn);
+  const shown:ColumnsType<ClientRecord>=visible.map(col=>{
+    const key=String(col.key);
+    const field=headerKey(key);
+    const selected=sortColumn===field;
+    const min=compactWidths[key];
+    const weight=flexWeight(col);
+    const sortable=key!=='actions';
+    return {...col,width:min+Math.floor(extraSpace*weight/weights),className:'client-col-'+key,
+      sorter:sortable,sortOrder:selected?sortOrder:null,
+      sortDirections:['descend','ascend'],
+      onCell:record=>({title:key==='email'?record.email:undefined}),
+    };
+  });
+  const sortChoices=SORT_OPTIONS.map(o=>({value:o.value,label:t(o.labelKey)}));
+  if(activeHeader)sortChoices.push({value:sortValueFor(sortColumn,sortOrder),label:String(activeHeader.title)+(sortOrder==='descend'?' ↓':' ↑')});
+  useEffect(()=>{
+    if(sortColumn?.startsWith('header-')&&!activeHeader){
+      setSortColumn(DEFAULT_SORT.column);setSortOrder(DEFAULT_SORT.order);
+    }
+  },[sortColumn,!!activeHeader]);
   const picker=<div style={{maxHeight:'56vh',overflowY:'auto',width:300,maxWidth:'78vw'}}>
-    {columns.map(col=>{
+    {columns.filter(col=>!col.hidden).map(col=>{
       const key=String(col.key);
       const base=Number(col.width)||150;
       const label=String(col.title);
@@ -1138,7 +1180,7 @@ export default function ClientsPage() {
   };
 
   const rowSelection = {
-    preserveSelectedRowKeys: true,
+    columnWidth:36, preserveSelectedRowKeys: true,
     selectedRowKeys,
     onChange: (keys: React.Key[]) => setSelectedRowKeys(keys as string[]),
   };
@@ -1461,7 +1503,7 @@ export default function ClientsPage() {
                             setSortColumn(opt?.column ?? null);
                             setSortOrder(opt?.order ?? null);
                           }}
-                          options={SORT_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
+                          options={sortChoices}
                         />
                         {activeCount > 0 && (
                           <Button
@@ -1550,7 +1592,7 @@ export default function ClientsPage() {
                       )}
 
                       {!isMobile ? (
-                        <Table<ClientRecord>
+                        <div ref={setGridHost} className="client-grid-host"><Table<ClientRecord>
                           columns={shown}
                           dataSource={sortedClients}
                           loading={transitioning}
@@ -1561,7 +1603,11 @@ export default function ClientsPage() {
                           rowSelection={rowSelection}
                           pagination={tablePagination}
                           size="small"
-                          scroll={{x:shown.reduce((sum,col)=>sum+col.width,56)}}
+                          className="client-grid"
+                          sticky
+                          tableLayout="fixed"
+                          showSorterTooltip={false}
+                          scroll={{x:tableMin}}
                           onChange={onTableChange}
                           locale={{
                             emptyText: (
@@ -1571,7 +1617,7 @@ export default function ClientsPage() {
                               </div>
                             ),
                           }}
-                        />
+                        /></div>
                       ) : (
                         <Spin spinning={transitioning}>
                           <div className="client-cards">

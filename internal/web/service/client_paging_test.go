@@ -671,3 +671,25 @@ func TestListPagedEmptyPanel(t *testing.T) {
 		t.Fatal("groups = nil, want an empty list so the filter drawer renders")
 	}
 }
+
+func TestHeaderSortingAcrossPages(t *testing.T) {
+	svc, in, settings := setupPagingServices(t)
+	seedPagingClients(t)
+	if err := svc.SetPinned("alpha@x", true); err != nil {
+		t.Fatal(err)
+	}
+	StoreClientSpeedSnapshot([]*xray.ClientTraffic{{Email: "delta@x", Up: 30}, {Email: "echo@x", Down: 60}})
+	defer StoreClientSpeedSnapshot(nil)
+	for _, tc := range []struct {
+		k, dir string
+		page   int
+		want   string
+	}{
+		{"header-speed", "descend", 2, "delta@x"}, {"header-speed", "descend", 1, "echo@x"}, {"header-remaining", "ascend", 1, "charlie@x"}, {"header-pinned", "ascend", 1, "bravo@x"}, {"createdAt", "ascend", 1, "alpha@x"},
+	} {
+		got, e := svc.ListPaged(in, settings, ClientPageParams{Sort: tc.k, Order: tc.dir, Page: tc.page, PageSize: 1})
+		if e != nil || len(got.Items) != 1 || got.Items[0].Email != tc.want {
+			t.Fatalf("%+v: %v %+v", tc, e, got)
+		}
+	}
+}

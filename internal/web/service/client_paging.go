@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
@@ -128,6 +129,7 @@ const clientSearchCond = `(LOWER(c.email) LIKE ? ESCAPE '\'
 // memory cost ~200ms per request at 20k clients on a page that polls every
 // 5 seconds, which is what made the table feel stuck on large panels.
 type clientQuery struct {
+	live             map[string]int64
 	db               *gorm.DB
 	joins            []clientQueryJoin
 	usedExpr         string
@@ -301,7 +303,11 @@ func (q clientQuery) applyOrder(tx *gorm.DB, sortKey, order string) *gorm.DB {
 	// Pinned clients lead every result set, but are still selected by the same
 	// WHERE predicates as every other row. Consequently an active/expired/etc.
 	// filter never leaks a pinned client that does not actually match it.
-	tx = tx.Order("COALESCE(c.pinned, FALSE) DESC")
+	if strings.HasPrefix(sortKey, "header-") {
+		sortKey = strings.TrimPrefix(sortKey, "header-")
+	} else {
+		tx = tx.Order("COALESCE(c.pinned, FALSE) DESC")
+	}
 	dir := " ASC"
 	if order == "descend" {
 		dir = " DESC"
@@ -312,6 +318,14 @@ func (q clientQuery) applyOrder(tx *gorm.DB, sortKey, order string) *gorm.DB {
 	tieDir := " ASC"
 	var expr string
 	switch sortKey {
+	case "pinned":
+		expr = "COALESCE(c.pinned,FALSE)"
+	case "group":
+		expr = "LOWER(COALESCE(c.group_name,''))"
+	case "lastSubFetch":
+		expr = "COALESCE(ct.last_sub_fetch,0)"
+	case "duration":
+		expr = "CASE WHEN c.expiry_time=0 THEN " + sqlNeverSentinel + " WHEN c.expiry_time<0 THEN -c.expiry_time ELSE c.expiry_time - " + sqlInt(q.nowMs) + " END"
 	case "enable":
 		expr = sqlClientEnabled
 	case "email":
@@ -387,6 +401,32 @@ func (s *ClientService) ListPaged(inboundSvc *InboundService, settingSvc *Settin
 	items := []ClientSlim{}
 	offset := (page - 1) * pageSize
 	if int64(offset) < filtered {
+		switch params.Sort {
+		case "header-online":
+			q.live = make(map[string]int64, len(onlines))
+			for _, name := range onlines {
+				q.live[name] = 1
+			}
+		case "header-connectedInbound":
+			q.live = map[string]int64{}
+			seen := map[[2]string]bool{}
+			for _, node := range inboundSvc.GetOnlineInboundsByGuid() {
+				for name, tags := range node {
+					for _, tag := range tags {
+						key := [2]string{name, tag}
+						if tag != "" && !seen[key] {
+							seen[key] = true
+							q.live[name]++
+						}
+					}
+				}
+			}
+		case "header-speed":
+			q.live, _ = clientSpeedSnapshot.Load().(map[string]int64)
+			if q.live == nil {
+				q.live = map[string]int64{}
+			}
+		}
 		items, err = q.pageRows(params, onlines, offset, pageSize)
 		if err != nil {
 			return nil, err
@@ -416,7 +456,25 @@ func (s *ClientService) ListPaged(inboundSvc *InboundService, settingSvc *Settin
 func (q clientQuery) pageRows(params ClientPageParams, onlines []string, offset, limit int) ([]ClientSlim, error) {
 	tx, _ := q.applyParams(q.from(), params, onlines)
 	var ids []int
-	if err := q.applyOrder(tx, params.Sort, params.Order).
+	if q.live != nil {
+		var keys []struct {
+			ID    int
+			Email string
+		}
+		if err := tx.Select("c.id,c.email").Order("c.id ASC").Scan(&keys).Error; err != nil {
+			return nil, err
+		}
+		sort.SliceStable(keys, func(i, j int) bool {
+			a, b := q.live[keys[i].Email], q.live[keys[j].Email]
+			if params.Order == "descend" {
+				return a > b
+			}
+			return a < b
+		})
+		for i := offset; i < len(keys) && i-offset < limit; i++ {
+			ids = append(ids, keys[i].ID)
+		}
+	} else if err := q.applyOrder(tx, params.Sort, params.Order).
 		Offset(offset).Limit(limit).
 		Pluck("c.id", &ids).Error; err != nil {
 		return nil, err
@@ -699,4 +757,17 @@ func parseCSVInts(raw string) []int {
 		return nil
 	}
 	return out
+}
+
+var clientSpeedSnapshot atomic.Value
+
+// Publish only active counters from the same interval as the UI.
+func StoreClientSpeedSnapshot(rows []*xray.ClientTraffic) {
+	speeds := make(map[string]int64, len(rows))
+	for _, r := range rows {
+		if r != nil {
+			speeds[r.Email] = r.Up + r.Down
+		}
+	}
+	clientSpeedSnapshot.Store(speeds)
 }

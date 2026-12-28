@@ -244,3 +244,26 @@
 
 .clients-page .compact-usage .client-traffic-cell.is-compact {margin:0;gap:4px;padding-inline:6px}
 .clients-page .compact-usage .client-traffic-cell :is(.client-traffic-cell-used,.client-traffic-cell-limit){min-width:0;flex:0 0 auto;font-size:11px}
+
+.client-grid-host { min-width:0; width:100%; container-type:inline-size }
+.clients-page .client-grid .ant-table-cell {
+  white-space:nowrap; padding-inline:5px; font-variant-numeric:tabular-nums;
+}
+.client-grid .ant-table-sticky-holder {z-index:5;background:var(--ant-color-bg-container)}
+.client-grid .ant-table-column-sorter {margin-inline-start:3px}
+.client-grid .ant-table-column-title,.client-grid .email-cell > *,
+.client-grid tbody td:not(.ant-table-selection-column) {
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.client-grid .client-col-actions .ant-space {gap:2px!important}
+.client-grid .client-col-actions button {width:21px!important;min-width:0!important;padding:0!important}
+.client-grid .client-col-traffic .client-traffic-cell {gap:4px;padding-inline:5px}
+.client-grid .client-traffic-cell :is(.client-traffic-cell-used,.client-traffic-cell-limit) {min-width:0;flex:0 0 auto}
+.client-grid .client-traffic-cell .client-traffic-cell-bar {min-width:10px;flex:1}
+.client-grid .table-speed-tag {max-width:100%;padding-inline:2px}
+.client-grid .ant-tag {margin-inline-end:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
+@container (max-width:1500px) {
+  .clients-page .client-grid .ant-table-cell {font-size:12px;padding-inline:4px}
+  .client-grid .ant-tag,.client-grid .client-traffic-cell span {font-size:11px}
+  .client-grid .ant-table-column-sorter {font-size:10px}
+}

@@ -292,7 +292,7 @@ export default function AppSidebar() {
           openKeys={railCollapsed ? undefined : openKeys}
           onOpenChange={(keys) => setOpenKeys(keys as string[])}
           className="sider-nav"
-          items={[searchItem,...(toMenuItems(navItems)??[])]}
+          items={toMenuItems(navItems)}
           onClick={onMenuClick}
         />
         <Menu
@@ -300,7 +300,7 @@ export default function AppSidebar() {
           mode="inline"
           selectedKeys={[selectedKey]}
           className="sider-utility"
-          items={toMenuItems(utilItems)}
+          items={[...(toMenuItems(utilItems)??[]),searchItem]}
           onClick={onMenuClick}
         />
         <div className="sider-footer">
@@ -357,7 +357,7 @@ export default function AppSidebar() {
           openKeys={openKeys}
           onOpenChange={(keys) => setOpenKeys(keys as string[])}
           className="drawer-menu drawer-nav"
-          items={[searchItem,...(toMenuItems(navItems)??[])]}
+          items={toMenuItems(navItems)}
           onClick={(info) => { onMenuClick(info); setDrawerOpen(false); }}
         />
         <Menu
@@ -365,7 +365,7 @@ export default function AppSidebar() {
           mode="inline"
           selectedKeys={[selectedKey]}
           className="drawer-menu drawer-utility"
-          items={toMenuItems(utilItems)}
+          items={[...(toMenuItems(utilItems)??[]),searchItem]}
           onClick={(info) => { onMenuClick(info); setDrawerOpen(false); }}
         />
         <div className="drawer-footer">
