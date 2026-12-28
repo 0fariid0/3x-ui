@@ -120,6 +120,9 @@ func serveDistPage(c *gin.Context, name string) {
 	inject := []byte(script)
 	inject = append(inject, csrfMeta...)
 	inject = append(inject, basePathMeta...)
+	base := htmlpkg.EscapeString(basePath)
+	inject = append(inject, []byte(`<link rel="manifest" href="`+base+`manifest.webmanifest"><link rel="apple-touch-icon" href="`+base+`icons/3x-ui-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><script defer`+nonceAttr+` src="`+base+`pwa-register.js"></script>`)...)
+
 	inject = append(inject, []byte(`</head>`)...)
 	out := bytes.Replace(body, []byte("</head>"), inject, 1)
 

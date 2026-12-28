@@ -225,7 +225,7 @@ export default function AppSidebar() {
     window.addEventListener('keydown',key);
     return ()=>window.removeEventListener('keydown',key);
   },[]);
-  const searchItem = {key:'quick-find',icon:<SearchOutlined/>,label:t('search'),title:'Ctrl + K'};
+  const searchItem = {key:'quick-find',style:{height:31,lineHeight:'31px',fontSize:12,marginBlock:3},icon:<SearchOutlined/>,label:t('search'),title:'Ctrl + K'};
   const onMenuClick = useCallback<NonNullable<MenuProps['onClick']>>(({ key }) => {
     if(key==='quick-find'){setFind(true);return;}
     openLink(String(key));

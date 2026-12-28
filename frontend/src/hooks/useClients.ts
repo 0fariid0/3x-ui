@@ -515,7 +515,7 @@ export function useClients(options: UseClientsOptions = {}) {
 
   const bulkAttachMut = useMutation({
     mutationFn: async (payload: { emails: string[]; inboundIds: number[] }): Promise<Msg<BulkAttachResult>> => {
-      const raw = await HttpUtil.post('/panel/api/clients/bulkAttach', payload, JSON_HEADERS);
+      const raw = await runMembership('bulkAttach',payload);
       return parseMsg(raw, BulkAttachResultSchema, 'clients/bulkAttach');
     },
     onSuccess: (msg) => { if (msg?.success) invalidateAll(); },
@@ -530,7 +530,7 @@ export function useClients(options: UseClientsOptions = {}) {
 
   const bulkDetachMut = useMutation({
     mutationFn: async (payload: { emails: string[]; inboundIds: number[] }): Promise<Msg<BulkDetachResult>> => {
-      const raw = await HttpUtil.post('/panel/api/clients/bulkDetach', payload, JSON_HEADERS);
+      const raw = await runMembership('bulkDetach',payload);
       return parseMsg(raw, BulkDetachResultSchema, 'clients/bulkDetach');
     },
     onSuccess: (msg) => { if (msg?.success) invalidateAll(); },
@@ -775,6 +775,16 @@ export function useClients(options: UseClientsOptions = {}) {
     hydrate,
     query,
     setQuery,
+    async allMatching(){
+      if(!query)throw Error('Missing filter');
+      const emails=new Set<string>();
+      for(let page=1;emails.size<filtered;page++){
+        const part=await fetchClientPage({...query,page,pageSize:100});
+        if(queryRef.current!==query||part.filtered!==filtered||!part.items.length)throw Error('Filters or clients changed');
+        for(const row of part.items){if(emails.has(row.email))throw Error('List changed');emails.add(row.email)}
+      }
+      return [...emails];
+    },
     inbounds,
     onlines,
     onlineInboundsByEmail,
@@ -816,4 +826,16 @@ export function useClients(options: UseClientsOptions = {}) {
     applyTrafficEvent,
     applyClientStatsEvent,
   };
+}
+
+async function runMembership(action:string,payload:object){
+ const url='/panel/api/clients/';
+ const start=await HttpUtil.post<{jobId?:string}>(url+action,{...payload,async:true},JSON_HEADERS);
+ if(!start.success||!start.obj?.jobId)return start;
+ for(let i=0;i<600;i++){
+   await new Promise(resolve=>setTimeout(resolve,1000));
+   const res=await HttpUtil.get<{pending?:boolean}>(url+'bulkJob?id='+encodeURIComponent(start.obj.jobId));
+   if(!res.success||!res.obj?.pending)return res;
+ }
+ throw Error('Check membership before retrying: job may still be running');
 }

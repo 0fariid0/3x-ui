@@ -7,7 +7,11 @@ import { HttpUtil } from '@/utils';
 import { useInboundOptions } from '@/api/queries/useInboundOptions';
 import { buildRemarkByTag, formatInboundTag } from './helpers';
 
+import RouteAudit from './RouteAudit';
+import type {RoutingRule} from './RuleFormModal';
 interface RouteTesterProps {
+  rules?:RoutingRule[];
+  add?:(index:number,value:string)=>void;
   inboundTags: string[];
   isMobile: boolean;
 }
@@ -21,7 +25,7 @@ interface RouteTestResult {
 
 const PROTOCOL_OPTIONS = ['http', 'tls', 'quic', 'bittorrent'].map((p) => ({ label: p, value: p }));
 
-export default function RouteTester({ inboundTags, isMobile }: RouteTesterProps) {
+export default function RouteTester({ inboundTags, isMobile, rules,add }: RouteTesterProps) {
   const { t } = useTranslation();
   const { data: inboundOptions } = useInboundOptions();
   const remarkByTag = useMemo(() => buildRemarkByTag(inboundOptions || []), [inboundOptions]);
@@ -150,6 +154,7 @@ export default function RouteTester({ inboundTags, isMobile }: RouteTesterProps)
           <Alert type="warning" showIcon title={t('pages.xray.routeTesterDefaultOutbound')} />
         )
       )}
+      {rules&&add&&<RouteAudit rules={rules} add={add} request={{port:port??443,network,inboundTag:inboundTag||'',protocol:protocol||''}}/>}
     </Space>
   );
 }

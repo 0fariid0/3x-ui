@@ -1,12 +1,20 @@
 package controller
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"github.com/mhsanaei/3x-ui/v3/internal/openvpn"
+	"io"
+	"net"
+	"net/http"
 	"reflect"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/entity"
@@ -51,6 +59,9 @@ func (a *XraySettingController) initRouter(g *gin.RouterGroup) {
 	g.POST("/nord/:action", a.nord)
 	g.POST("/update", a.updateSetting)
 	g.POST("/resetOutboundsTraffic", a.resetOutboundsTraffic)
+	g.GET("/openvpnStatus", a.getOpenVPNStatus)
+	g.POST("/openvpnPreflight", a.openVPNPreflight)
+	g.POST("/reconnectOpenVPN", a.reconnectOpenVPN)
 	g.POST("/testOutbound", a.testOutbound)
 	g.POST("/testOutbounds", a.testOutbounds)
 	g.POST("/balancerStatus", a.balancerStatus)
@@ -578,6 +589,58 @@ func (a *XraySettingController) routeTest(c *gin.Context) {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
 		return
 	}
+	if c.PostForm("inspect") == "1" && result != nil {
+		select {
+		case routeInspection <- struct{}{}:
+			defer func() { <-routeInspection }()
+		default:
+			jsonObj(c, nil, errors.New("route inspection is already running"))
+			return
+		}
+		tag := result.OutboundTag
+		if !result.Matched {
+			tag = result.DefaultTag
+		}
+		view := gin.H{"matched": result.Matched, "outboundTag": tag, "groupTags": result.GroupTags}
+		if req.Domain != "" {
+			ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
+			defer cancel()
+			ips, _ := net.DefaultResolver.LookupHost(ctx, req.Domain)
+			if len(ips) > 8 {
+				ips = ips[:8]
+			}
+			paths := map[string]string{}
+			for _, ip := range ips {
+				if c.Request.Context().Err() != nil {
+					break
+				}
+				q := req
+				q.Domain = ""
+				q.IP = ip
+				if hit, e := a.XrayService.TestRoute(q); e == nil && hit != nil {
+					if hit.Matched {
+						paths[ip] = hit.OutboundTag
+					} else {
+						paths[ip] = hit.DefaultTag
+					}
+				} else {
+					paths[ip] = ""
+				}
+			}
+			view["addresses"] = paths
+		}
+		if tag != "" {
+			ob, all, proto := service.ActiveRouteOutbound(tag)
+			view["protocol"] = proto
+			if ob != "" && proto != "blackhole" && proto != "loopback" && proto != "dns" {
+				if probe, e := a.OutboundService.TestOutbound(ob, "", all, "route-audit"); e == nil && probe != nil {
+					view["egress"] = probe.Egress
+				}
+			}
+		}
+		jsonObj(c, view, nil)
+		return
+	}
 	jsonObj(c, result, nil)
 }
 
@@ -806,3 +869,35 @@ func parseIntSafe(s string) (int, error) {
 	_, err := fmt.Sscanf(s, "%d", &v)
 	return v, err
 }
+
+func (a *XraySettingController) reconnectOpenVPN(c *gin.Context) {
+	err := a.XrayService.OpenVPNManager().Reconnect(c.PostForm("tag"))
+	jsonMsg(c, I18nWeb(c, "pages.xray.openvpnReconnect"), err)
+}
+
+func (a *XraySettingController) getOpenVPNStatus(c *gin.Context) {
+	jsonObj(c, a.XrayService.OpenVPNManager().Statuses(), nil)
+}
+
+func (a *XraySettingController) openVPNPreflight(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	if !openvpn.ExperimentalEnabled() {
+		jsonObj(c, nil, errors.New("managed OpenVPN is disabled"))
+		return
+	}
+	// A JSON escape can consume six bytes per input byte. Leave room for the
+	// two bounded credential fields and the rest of the JSON object.
+	body := http.MaxBytesReader(c.Writer, c.Request.Body, 6*openvpn.MaxProfileBytes+4096)
+	raw, err := io.ReadAll(body)
+	defer clear(raw)
+	var settings openvpn.Settings
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err != nil || !utf8.Valid(raw) || !json.Valid(raw) || decoder.Decode(&settings) != nil {
+		jsonObj(c, nil, errors.New("invalid OpenVPN preflight request"))
+		return
+	}
+	jsonObj(c, openvpn.Preflight(settings), nil)
+}
+
+var routeInspection = make(chan struct{}, 1)

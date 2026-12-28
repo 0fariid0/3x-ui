@@ -120,6 +120,6 @@ try:
  else:
   output=Path(sys.argv[1]).resolve();output.parent.mkdir(parents=True,exist_ok=True)
   shutil.copyfile(src/'LICENSE',output.parent/'LICENSE.xray')
-  (output.parent/'CORE_SOURCE.txt').write_text('Xray core '+version+'\n'+meta['Sum']+'\nSource: https://github.com/XTLS/Xray-core/tree/cb0b20ee851d\nFara modifications: https://github.com/0fariid0/3x-ui/tree/v3.9.48/tools/core-overlay\nShared gate source: https://github.com/0fariid0/3x-ui/tree/v3.9.48/internal/util/sessiongate\n')
-  subprocess.run([go,'build','-buildvcs=false','-trimpath','-ldflags=-s -w -X github.com/xtls/xray-core/core.build=Fara-3.9.48','-o',str(output),'./main'],cwd=src,env=env,check=True)
+  (output.parent/'CORE_SOURCE.txt').write_text('Xray core '+version+'\n'+meta['Sum']+'\nSource: https://github.com/XTLS/Xray-core/tree/cb0b20ee851d\nFara modifications: https://github.com/0fariid0/3x-ui/tree/v3.9.49/tools/core-overlay\nShared gate source: https://github.com/0fariid0/3x-ui/tree/v3.9.49/internal/util/sessiongate\n')
+  subprocess.run([go,'build','-buildvcs=false','-trimpath','-ldflags=-s -w -X github.com/xtls/xray-core/core.build=Fara-3.9.49','-o',str(output),'./main'],cwd=src,env=env,check=True)
 finally:shutil.rmtree(work)

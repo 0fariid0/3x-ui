@@ -343,6 +343,7 @@ type RouteTestRequest struct {
 
 // RouteTestResult is the routing decision the core reported.
 type RouteTestResult struct {
+	DefaultTag string `json:"defaultTag,omitempty"`
 	// Matched is false when no routing rule matched — traffic would use the
 	// default (first) outbound and OutboundTag is empty.
 	Matched     bool   `json:"matched"`

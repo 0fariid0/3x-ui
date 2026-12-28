@@ -45,6 +45,7 @@ type Gift = {
   issued: number;
   expires: number;
   amount: number;
+  days?:number;
   recipients: number;
   reverted: boolean;
 };
@@ -62,6 +63,7 @@ export default function TrafficGifts({ initial, close, advanced, refresh }: Prop
   const [filter, setFilter] = useState('all');
   const [sort, setSort] = useState('name');
   const [page, setPage] = useState(1);
+  const [days,setDays]=useState(false);
   const [gb, setGB] = useState<number | null>(null);
   const [review, setReview] = useState<Gift | 'send'>();
   const [history, setHistory] = useState(false);
@@ -89,9 +91,10 @@ export default function TrafficGifts({ initial, close, advanced, refresh }: Prop
     };
   }, [initialNames]);
 
-  const eligible = useMemo(() => data?.rows.filter((r) => !r.unavailable && r.total > 0) ?? [], [data]);
+  const allowed=(r:Row)=>!r.unavailable && (days?r.expiry!==0:r.total>0);
+  const eligible=data?.rows.filter(allowed)??[];
   const targets = eligible.filter((r) => chosen.has(r.id));
-  const active = (r: Row) => r.enabled && (r.expiry <= 0 || r.expiry > (data?.now ?? 0)) && r.used < r.total;
+  const active = (r: Row) => r.enabled && (r.expiry <= 0 || r.expiry > (data?.now ?? 0)) && (!r.total||r.used < r.total);
   const visible = useMemo(() => {
     const key = query.trim().toLowerCase();
     const value = (r: Row) =>
@@ -123,14 +126,12 @@ export default function TrafficGifts({ initial, close, advanced, refresh }: Prop
       );
   }, [data, chosen, query, filter, sort]);
   const current = Math.min(page, Math.max(1, Math.ceil(visible.length / 20)));
-  const amount = Math.round((gb ?? 0) * GB);
-  const summary =
-    fmt(targets.length) +
-    ' گیرنده × ' +
-    fmt(gb ?? 0) +
-    ' گیگ • مجموع ' +
-    fmt(targets.length * (gb ?? 0)) +
-    ' گیگ';
+  const amount = days ? 0 : Math.round((gb ?? 0)*GB);
+  const delta=gb??0;
+  const unsafe=targets.filter(r=>days?r.expiry<0 && -r.expiry+delta*86400000<=0:r.total+amount<=0);
+  const depleted=targets.filter(r=>days?r.expiry>0 && r.expiry+delta*86400000<=(data?.now??0):r.total+amount<=r.used);
+  const summary=fmt(targets.length)+' گیرنده • '+(delta<0?'کاهش ':'افزایش ')+fmt(Math.abs(delta))+(days?' روز':' گیگ')+' برای هر نفر';
+  const describe=(h:Gift)=>fmt(h.days||h.amount/GB)+(h.days?' روز':' گیگ');
   function select(rows: Row[]) {
     setChosen(new Set(rows.map((r) => r.id)));
     setPage(1);
@@ -145,8 +146,8 @@ export default function TrafficGifts({ initial, close, advanced, refresh }: Prop
         review === 'send'
           ? {
               id: data.token,
-              amount,
-              targets: targets.map(({ id, email, total, born }) => ({ id, email, total, born })),
+              amount,days:days?delta:0,
+              targets: targets.map(({ id, email, total, born,expiry }) => ({ id, email, total, born,expiry })),
             }
           : { id: review.id, undo: true };
       const msg = await HttpUtil.post<{ changed: number; skipped: string[] }>(API, body, {
@@ -184,7 +185,7 @@ export default function TrafficGifts({ initial, close, advanced, refresh }: Prop
       title={
         <Space>
           <GiftOutlined />
-          هدیه حجم
+          هدیه و اصلاح حجم و زمان
         </Space>
       }
       footer={null}
@@ -236,7 +237,7 @@ export default function TrafficGifts({ initial, close, advanced, refresh }: Prop
               >
                 <div style={{ flex: 1 }}>
                   <strong>
-                    {fmt(h.recipients)} کانفیگ × {fmt(h.amount / GB)} گیگ
+                    {fmt(h.recipients)} کانفیگ × {describe(h)}
                   </strong>
                   <br />
                   {date(h.issued)} • مهلت تا {date(h.expires)}
@@ -254,18 +255,18 @@ export default function TrafficGifts({ initial, close, advanced, refresh }: Prop
         ) : (
           <>
             <div style={{ ...line, background: token.colorPrimaryBg, borderRadius: 12, padding: 12 }}>
-              <strong>حجم هر نفر (گیگ)</strong>
+              <Select value={days?'days':'gb'} style={{width:138}} options={[{value:'gb',label:'حجم (گیگ)'},{value:'days',label:'زمان (روز)'}]} onChange={v=>{const time=v==='days';setDays(time);setGB(null);select(data.rows.filter(r=>!r.unavailable && (time?r.expiry!==0:r.total>0) && (chosen.has(r.id)||initialNames.has(r.email))));}}/>
               <InputNumber
-                min={0.001}
+                dir="ltr" min={-10000}
                 max={10000}
-                precision={3}
+                precision={days?0:3}
                 value={gb}
                 onChange={setGB}
                 placeholder="مقدار"
               />
-              {[1, 2, 5, 10, 20, 50].map((n) => (
+              {[-10,-5,-1,1,5,10,30,50].map((n) => (
                 <Button key={n} type={gb === n ? 'primary' : 'default'} onClick={() => setGB(n)}>
-                  {fmt(n)}
+                  <bdi dir="ltr">{n>0?"+":""}{n}</bdi>
                 </Button>
               ))}
             </div>
@@ -275,7 +276,7 @@ export default function TrafficGifts({ initial, close, advanced, refresh }: Prop
               <Button type="text" onClick={() => select([])}>
                 لغو انتخاب همه
               </Button>
-              <Tag>{fmt(data.rows.filter((r) => r.total <= 0).length)} نامحدود خارج از هدیه</Tag>
+              <Tag>{fmt(data.rows.filter((r) => days?!r.expiry:r.total<=0).length)} نامحدود خارج از هدیه</Tag>
               {data.rows.some((r) => r.unavailable && r.total > 0) && (
                 <Tag color="warning">
                   {fmt(data.rows.filter((r) => r.unavailable && r.total > 0).length)} مورد نیازمند بررسی
@@ -339,7 +340,7 @@ export default function TrafficGifts({ initial, close, advanced, refresh }: Prop
               {visible.slice((current - 1) * 20, current * 20).map((r) => (
                 <Checkbox
                   key={r.id}
-                  disabled={r.total <= 0 || r.unavailable}
+                  disabled={!allowed(r)}
                   checked={chosen.has(r.id)}
                   onChange={(e) => {
                     const next = new Set(chosen);
@@ -382,10 +383,12 @@ export default function TrafficGifts({ initial, close, advanced, refresh }: Prop
               showSizeChanger={false}
             />
             <strong>{summary}</strong>
+            {!!unsafe.length && <Alert type="error" title={fmt(unsafe.length)+' مورد به صفر یا کمتر می‌رسد؛ مقدار را تغییر دهید یا این افراد را بردارید.'}/>}
+            {delta<0 && !!depleted.length && <Alert type="warning" title={fmt(depleted.length)+' حساب پس از کاهش به حد مصرف یا تاریخ انقضا می‌رسند.'}/>}
             <Button
               type="primary"
               size="large"
-              disabled={!targets.length || amount <= 0 || amount > 10000 * GB}
+              disabled={!targets.length || !delta || !!unsafe.length || Math.abs(delta)>10000}
               onClick={() => setReview('send')}
             >
               بررسی و تأیید هدیه
@@ -401,21 +404,23 @@ export default function TrafficGifts({ initial, close, advanced, refresh }: Prop
         onCancel={() => !busy && setReview(undefined)}
         cancelText="بازگشت"
         okText={review === 'send' ? 'ثبت هدیه' : 'تأیید برگشت'}
-        okButtonProps={{ danger: review !== 'send' }}
+        okButtonProps={{ danger: review !== 'send'||delta<0 }}
       >
         {review === 'send' ? (
           <>
             <strong>{summary}</strong>
+            {!!unsafe.length && <Alert type="error" title={fmt(unsafe.length)+' مورد به صفر یا کمتر می‌رسد؛ مقدار را تغییر دهید یا این افراد را بردارید.'}/>}
+            {delta<0 && !!depleted.length && <Alert type="warning" title={fmt(depleted.length)+' حساب پس از کاهش به حد مصرف یا تاریخ انقضا می‌رسند.'}/>}
             <p>
               از این تعداد {fmt(targets.filter((r) => !active(r)).length)} کانفیگ غیرفعال یا تمام‌شده است. فقط
-              سقف حجم تغییر می‌کند. مهلت برگشت ۶ ساعت است.
+              {days?'تاریخ انقضا یا مدت شروع تأخیری':'سقف حجم'} تغییر می‌کند. مصرف صفر نمی‌شود. مهلت برگشت ۶ ساعت است.
             </p>
           </>
         ) : (
           review && (
             <p>
-              هدیه {fmt(review.amount / GB)} گیگ برای {fmt(review.recipients)} کانفیگ در {date(review.issued)}{' '}
-              برگردد؟ مصرف پاک نمی‌شود. کانفیگ‌هایی که سقفشان تغییر کرده رد می‌شوند. اگر مصرف به سقف قبلی
+              هدیه {describe(review)} برای {fmt(review.recipients)} کانفیگ در {date(review.issued)}{' '}
+              برگردد؟ مصرف پاک نمی‌شود. کانفیگ‌هایی که مقدارشان تغییر کرده رد می‌شوند. اگر مصرف به سقف قبلی
               رسیده باشد، دسترسی ممکن است قطع شود.
             </p>
           )

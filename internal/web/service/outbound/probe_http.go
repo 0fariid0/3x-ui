@@ -184,7 +184,7 @@ func (s *OutboundService) testOutboundsParsed(items []map[string]any, testURL st
 			r.Error = "Blocked/blackhole outbound cannot be tested"
 		case protocol == "loopback":
 			r.Error = "Loopback outbound cannot be tested"
-		case protocol == "freedom" || protocol == "dns":
+		case (protocol == "freedom" && mode != "route-audit") || protocol == "dns":
 			// Direct/DNS outbounds aren't proxies — an HTTP probe through them
 			// would only measure the host's own reachability, not a tunnel.
 			r.Error = "Direct/DNS outbound cannot be tested"
@@ -237,7 +237,9 @@ func (s *OutboundService) testOutboundsParsed(items []map[string]any, testURL st
 		}
 	}
 
-	if testURL == "" {
+	if mode == "route-audit" {
+		testURL = ""
+	} else if testURL == "" {
 		testURL = defaultTestURL
 	}
 
@@ -462,6 +464,12 @@ func outboundsContainTag(outbounds []any, tag string) bool {
 // sends the domain to the proxy), so DNS goes through the outbound too.
 func probeThroughSocks(port int, testURL string, timeout time.Duration, realDelay bool, result *TestOutboundResult) {
 	proxyURL := &url.URL{Scheme: "socks5", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(port))}
+	// Audit the chosen exit directly, even when Google is unavailable.
+	if testURL == "" {
+		result.Egress = egressTraceProbe(proxyURL)
+		result.Success = result.Egress != nil
+		return
+	}
 	tr := &http.Transport{
 		Proxy:               http.ProxyURL(proxyURL),
 		MaxIdleConns:        1,

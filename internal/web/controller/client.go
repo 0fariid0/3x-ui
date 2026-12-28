@@ -1,11 +1,14 @@
 package controller
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/session"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
@@ -98,6 +101,7 @@ func (a *ClientController) initRouter(g *gin.RouterGroup) {
 	g.POST("/bulkDisable", a.bulkDisable)
 	g.POST("/bulkDel", a.bulkDelete)
 	g.POST("/bulkCreate", a.bulkCreate)
+	g.GET("/bulkJob", a.bulkJob)
 	g.POST("/bulkAttach", a.bulkAttach)
 	g.POST("/bulkDetach", a.bulkDetach)
 	g.POST("/bulkResetTraffic", a.bulkResetTraffic)
@@ -480,6 +484,7 @@ type bulkDeleteRequest struct {
 }
 
 type bulkAttachRequest struct {
+	Async      bool     `json:"async"`
 	Emails     []string `json:"emails"`
 	InboundIds []int    `json:"inboundIds"`
 }
@@ -488,6 +493,10 @@ func (a *ClientController) bulkAttach(c *gin.Context) {
 	var req bulkAttachRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	if req.Async {
+		a.queueMembership(c, req.Emails, req.InboundIds, true)
 		return
 	}
 	result, needRestart, err := a.audited(c).BulkAttach(&a.inboundService, req.Emails, req.InboundIds)
@@ -504,6 +513,7 @@ func (a *ClientController) bulkAttach(c *gin.Context) {
 }
 
 type bulkDetachRequest struct {
+	Async      bool     `json:"async"`
 	Emails     []string `json:"emails"`
 	InboundIds []int    `json:"inboundIds"`
 }
@@ -512,6 +522,10 @@ func (a *ClientController) bulkDetach(c *gin.Context) {
 	var req bulkDetachRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	if req.Async {
+		a.queueMembership(c, req.Emails, req.InboundIds, false)
 		return
 	}
 	result, needRestart, err := a.audited(c).BulkDetach(&a.inboundService, req.Emails, req.InboundIds)
@@ -903,4 +917,86 @@ func (a *ClientController) previewRenewal(c *gin.Context) {
 	}
 	preview, err := a.clientService.PreviewRenewal(request, &a.settingService)
 	jsonObj(c, preview, err)
+}
+
+func membershipOwner(c *gin.Context) string {
+	name := ""
+	if u := session.GetLoginUser(c); u != nil {
+		name = u.Username
+	}
+	return fmt.Sprintf("%t:%d:%q:%q", c.GetBool("api_authed"), c.GetInt("panelSessionID"), c.GetString("apiTokenName"), name)
+}
+
+type membershipJob struct {
+	owner  string
+	source string
+	result any
+	err    error
+	done   bool
+}
+
+var membershipLock sync.Mutex
+var membershipJobs = map[string]*membershipJob{}
+var membershipSlot = make(chan struct{}, 1)
+
+func (a *ClientController) bulkJob(c *gin.Context) {
+	membershipLock.Lock()
+	j := membershipJobs[c.Query("id")]
+	if j == nil || j.owner != membershipOwner(c) {
+		membershipLock.Unlock()
+		jsonObj(c, nil, fmt.Errorf("job unavailable"))
+		return
+	}
+	snapshot := *j
+	membershipLock.Unlock()
+	if !snapshot.done {
+		jsonObj(c, gin.H{"pending": true}, nil)
+		return
+	}
+	jsonObj(c, snapshot.result, snapshot.err)
+}
+func (a *ClientController) queueMembership(c *gin.Context, emails []string, ids []int, attach bool) {
+	select {
+	case membershipSlot <- struct{}{}:
+	default:
+		jsonObj(c, nil, fmt.Errorf("membership update already running"))
+		return
+	}
+	id := rand.Text()
+	svc := a.audited(c)
+	job := &membershipJob{source: requestSource(c), owner: membershipOwner(c)}
+	membershipLock.Lock()
+	membershipJobs[id] = job
+	membershipLock.Unlock()
+	go func() {
+		var result any
+		var err error
+		var restart bool
+		defer func() {
+			if recover() != nil {
+				err = fmt.Errorf("membership update interrupted; check clients before retrying")
+			}
+			membershipLock.Lock()
+			job.result, job.err, job.done = result, err, true
+			membershipLock.Unlock()
+			<-membershipSlot
+			time.AfterFunc(5*time.Minute, func() { membershipLock.Lock(); delete(membershipJobs, id); membershipLock.Unlock() })
+		}()
+		action, desc := "attached", "Client attached to inbounds"
+		if attach {
+			result, restart, err = svc.BulkAttach(&a.inboundService, emails, ids)
+		} else {
+			action, desc = "detached", "Client detached from inbounds"
+			result, restart, err = svc.BulkDetach(&a.inboundService, emails, ids)
+		}
+		if err != nil {
+			return
+		}
+		if restart {
+			a.xrayService.SetToNeedRestart()
+		}
+		recordClientEvents(&a.insightService, emails, action, desc, map[string]any{"source": job.source, "inboundIds": ids})
+		notifyClientsChanged()
+	}()
+	jsonObj(c, gin.H{"jobId": id}, nil)
 }

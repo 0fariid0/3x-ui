@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/mhsanaei/3x-ui/v3/internal/openvpn"
 	"os"
 	"os/exec"
 	"path"
@@ -1112,11 +1113,19 @@ func (s *XrayService) TestRoute(req xray.RouteTestRequest) (*xray.RouteTestResul
 	if process == nil || !process.IsRunning() {
 		return nil, errors.New("xray is not running")
 	}
-	if err := s.xrayAPI.Init(process.GetAPIPort()); err != nil {
+	var routeAPI xray.XrayAPI
+	if err := routeAPI.Init(process.GetAPIPort()); err != nil {
 		return nil, err
 	}
-	defer s.xrayAPI.Close()
-	return s.xrayAPI.TestRoute(req)
+	defer routeAPI.Close()
+	res, err := routeAPI.TestRoute(req)
+	if err == nil && res != nil && !res.Matched && process.GetConfig() != nil {
+		var outs []probeOutbound
+		if json.Unmarshal(process.GetConfig().OutboundConfigs, &outs) == nil && len(outs) > 0 {
+			res.DefaultTag = outs[0].Tag
+		}
+	}
+	return res, err
 }
 
 // RestartXray reconciles the running Xray process with the current desired
@@ -1146,6 +1155,17 @@ func (s *XrayService) RestartXray(isForce bool) (resultErr error) {
 		return fmt.Errorf("build Xray configuration: %w", err)
 	}
 
+	managed, plan, err := panelOpenVPN.Transform(json.RawMessage(xrayConfig.OutboundConfigs))
+	if err != nil {
+		return err
+	}
+	defer panelOpenVPN.Release(plan)
+	xrayConfig.OutboundConfigs = json_util.RawMessage(managed)
+	defer func() {
+		if resultErr == nil {
+			panelOpenVPN.Apply(plan)
+		}
+	}()
 	var fallback *xray.Config
 	process := currentXrayProcess()
 	if process != nil && process.IsRunning() {
@@ -1431,6 +1451,7 @@ func addOutboundReconciling(api *xray.XrayAPI, outbound []byte) error {
 func (s *XrayService) StopXray() error {
 	lock.Lock()
 	defer lock.Unlock()
+	defer panelOpenVPN.Close()
 	isManuallyStopped.Store(true)
 	logger.Debug("Attempting to stop Xray...")
 	process := currentXrayProcess()
@@ -1537,3 +1558,25 @@ func liftOutboundsXhttpSessionIDKeys(raw json_util.RawMessage) json_util.RawMess
 	}
 	return raw
 }
+
+func ActiveRouteOutbound(tag string) (string, string, string) {
+	p := currentXrayProcess()
+	if p == nil || p.GetConfig() == nil {
+		return "", "", ""
+	}
+	all := p.GetConfig().OutboundConfigs
+	var outs []json.RawMessage
+	if json.Unmarshal(all, &outs) == nil {
+		for _, raw := range outs {
+			var ob probeOutbound
+			if json.Unmarshal(raw, &ob) == nil && ob.Tag == tag {
+				return string(raw), string(all), ob.Protocol
+			}
+		}
+	}
+	return "", "", ""
+}
+
+var panelOpenVPN openvpn.Manager
+
+func (s *XrayService) OpenVPNManager() *openvpn.Manager { return &panelOpenVPN }

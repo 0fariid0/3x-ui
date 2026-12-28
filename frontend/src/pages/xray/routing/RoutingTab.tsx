@@ -404,7 +404,12 @@ export default function RoutingTab({
           {
             key: 'tester',
             label: catTabLabel(<AimOutlined />, t('pages.xray.routeTester'), isMobile),
-            children: <RouteTester inboundTags={inboundTagOptions} isMobile={isMobile} />,
+            children: <RouteTester rules={rules} add={(index,value)=>mutate(next=>{
+              const rule=next.routing?.rules?.[index] as RoutingRule|undefined;
+              if(!rule)return;
+              const old=Array.isArray(rule.domain)?rule.domain:(rule.domain||'').split(',').map(d=>d.trim()).filter(Boolean);
+              if(!old.includes(value))rule.domain=[...old,value];
+            })} inboundTags={inboundTagOptions} isMobile={isMobile} />,
           },
         ]}
       />

@@ -263,7 +263,7 @@ export default function ClientsPage() {
     clients, total, filtered,
     summary,
     allGroups,
-    setQuery,
+    setQuery,allMatching,
     inbounds, onlines, onlineInboundsByEmail, transitioning, fetched, fetchError, subSettings,
     tgBotEnable, expireDiff, trafficDiff, pageSize, settingsReady,
     create, update, setPinned, remove, bulkDelete, bulkAdjust, bulkEnable, bulkDisable, bulkAddToGroup, bulkRemoveFromGroup, attach, setExternalLinks, bulkAttach, detach, bulkDetach,
@@ -1151,6 +1151,7 @@ export default function ClientsPage() {
     });
   }
 
+  const [selecting,selectingNow]=useState(false);
   function selectAll(checked: boolean) {
     setSelectedRowKeys(prev => {
       const next = new Set(prev);
@@ -1170,9 +1171,8 @@ export default function ClientsPage() {
     if (!expiry) return '∞';
     const ms = expiry < 0 ? -expiry : expiry - Date.now();
     if (ms <= 0) return fa ? 'منقضی' : 'Expired';
-    const days = Math.ceil(ms / 86400000);
-    const label = fa ? days.toLocaleString('fa-IR') + ' روز' : days + 'd';
-    return expiry < 0 ? label + (fa ? ' از اولین اتصال' : ' from first use') : label;
+    const label=ms<3600000?Math.ceil(ms/60000)+'m':ms<86400000?Math.floor(ms/3600000)+'h':Math.ceil(ms/86400000)+'d';
+    return expiry<0?'◷ '+label:label;
   }
 
   function clearOneFilter<K extends keyof ClientFilters>(key: K) {
@@ -1262,7 +1262,9 @@ export default function ClientsPage() {
                       size="small"
                       hoverable
                       title={
-                        <div className="card-toolbar"><PanelChecks mode="trash" refresh={onRefreshClick}/><PanelChecks mode="accounts" refresh={onRefreshClick}/>
+                        <div className="card-toolbar">{filtered>filteredClients.length&&<Button size="small" loading={selecting} disabled={searchKey!==debouncedSearch} onClick={async()=>{
+ selectingNow(true);try{setSelectedRowKeys(await allMatching())}catch{Modal.error({title:fa?'لیست تغییر کرده یا دریافت ناموفق بود، دوباره تلاش کنید':'Selection failed. Refresh and retry.'})}finally{selectingNow(false)}
+}}>{fa?'همه':'All'} ({filtered})</Button>}<PanelChecks mode="trash" refresh={onRefreshClick}/><PanelChecks mode="accounts" refresh={onRefreshClick}/>
                           {selectedRowKeys.length === 0 ? (
                             <Button type="primary" icon={<PlusOutlined />} onClick={onAdd} aria-label={t('pages.clients.addClients')}>
                               {!isMobile && t('pages.clients.addClients')}
@@ -1340,7 +1342,7 @@ export default function ClientsPage() {
                                   {
                                     key: 'gifts',
                                     icon: <UsergroupAddOutlined />,
-                                    label: 'هدیه حجم و بازگردانی',
+                                    label: 'تغییر حجم و روز · هدیه و بازگردانی',
                                     onClick: () => setBulkAdjustOpen(true),
                                   },
                                   {
@@ -1380,13 +1382,14 @@ export default function ClientsPage() {
                                     icon: <DisconnectOutlined />,
                                     label: fa?'بررسی کاربران بدون اینباند':'Review unattached clients',
                                     onClick: async()=>{
-                                      const result=await HttpUtil.get<{email:string;enable:boolean}[]>('/panel/api/clients/unattachedAudit');
+                                      const result=await HttpUtil.get<{email:string;enable:boolean;broken:boolean;hasTraffic:boolean}[]>('/panel/api/clients/unattachedAudit');
                                       if(!result.success || !result.obj) return;
                                       const rows=result.obj;
                                       const dialog=modal.info({
                                         title:(fa?'کاربران بدون اینباند: ':'Unattached clients: ')+rows.length,
                                         content:<div style={{maxHeight:'50vh',overflow:'auto'}}>
                                           {rows.map(item=><div key={item.email}>
+                                            <Tag color={item.broken?'red':'blue'}>{item.broken?(fa?'اتصال نامعتبر':'Missing inbound'):item.hasTraffic?(fa?'دارای رکورد مصرف':'Traffic record'):(fa?'بدون رکورد مصرف':'No traffic record')}</Tag>
                                             <Button type="link" style={{whiteSpace:'normal',height:'auto',overflowWrap:'anywhere',maxWidth:'100%'}} onClick={()=>{dialog.destroy();void onEdit(item.email);}}>
                                               {item.enable?'● ':'○ '}{item.email}
                                             </Button></div>)}
@@ -1433,7 +1436,7 @@ export default function ClientsPage() {
                           allowClear
                           prefix={<SearchOutlined />}
                           size={isMobile ? 'small' : 'middle'}
-                          style={{ maxWidth: 320 }}
+                          style={{ maxWidth: isMobile?154:240,flex:isMobile?"1 1 105px":undefined }}
                           aria-label={t('search')}
                         />
                         <Badge count={activeCount} size="small" offset={[-4, 4]}>
@@ -1704,15 +1707,8 @@ export default function ClientsPage() {
                                       />
                                     </div>
                                   )}
-                                  <button type="button" className="quota-pair" onClick={()=>void onShowInfo(row.email)}>
-                                    <span><small>{fa ? 'حجم باقی‌مانده' : t('pages.clients.remaining')}</small>
-                                      <bdi dir="ltr" data-tone={remainingColor(row)}>{remainingLabel(row)}</bdi></span>
-                                    <span><small>{fa ? 'زمان باقی‌مانده' : 'Days left'}</small>
-                                      <bdi data-tone={expiryColor(row)}>{daysLeft(row)}</bdi></span>
-                                  </button>
-                                  {!!row.traffic?.lastSubFetch && <small style={{opacity:.75,display:'block',marginBlock:4}}>
-                                    {t('lastSubFetch')}: <bdi>{IntlUtil.formatDate(row.traffic.lastSubFetch, datepicker)}</bdi>
-                                  </small>}
+                                  <div className="compact-usage">
+                                    <div style={{minWidth:0}}>
                                   <ClientTrafficCell
                                     compact
                                     up={row.traffic?.up}
@@ -1721,6 +1717,9 @@ export default function ClientsPage() {
                                     enabled={row.enable}
                                     trafficDiff={trafficDiff}
                                   />
+                                    </div>
+                                    <button type="button" className="time-chip" dir="ltr" data-tone={expiryColor(row)} onClick={()=>void onShowInfo(row.email)} title={expiryLabel(row)+' · '+remainingLabel(row)} aria-label={expiryLabel(row)+' · '+remainingLabel(row)}>{daysLeft(row)}</button>
+                                  </div>
                                   {(() => {
                                     const speed = clientSpeed[row.email];
                                     if (!isActiveSpeed(speed)) return null;

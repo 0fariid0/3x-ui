@@ -4,6 +4,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"testing"
+	"time"
 )
 
 func TestTrafficGift(t *testing.T) {
@@ -82,5 +83,50 @@ func TestTrafficGift(t *testing.T) {
 	req.Undo = true
 	if _, e = s.ApplyGift(req); e == nil {
 		t.Fatal("expired undo")
+	}
+}
+
+func TestGiftSignedLimits(t *testing.T) {
+	setupBulkDB(t)
+	s := &ClientService{}
+	const expiry = int64(2000000000000)
+	seedLocalDisabledClient(t, s, 52561, "", "signed", 10<<30, expiry, 234, 789)
+	for _, x := range []struct {
+		amount, days int64
+		bad          bool
+	}{{-10 << 30, 0, true}, {1, 1, true}, {-5 << 30, 0, false}, {0, -5, false}, {0, 7, false}} {
+		opts, e := GiftOptions()
+		if e != nil {
+			t.Fatal(e)
+		}
+		req := GiftRequest{ID: opts["token"].(string), Amount: x.amount, Days: x.days, Targets: []GiftTarget{opts["rows"].([]GiftRow)[0].GiftTarget}}
+		_, e = s.ApplyGift(req)
+		if (e != nil) != x.bad {
+			t.Fatal(x, e)
+		}
+		if x.bad {
+			continue
+		}
+		a := trafficOf(t, "signed")
+		if a.Total != (10<<30)+x.amount || a.ExpiryTime != expiry+x.days*86400000 {
+			t.Fatal(a)
+		}
+		if _, e = s.ApplyGift(GiftRequest{ID: req.ID, Undo: true}); e != nil {
+			t.Fatal(e)
+		}
+		a = trafficOf(t, "signed")
+		if a.Total != 10<<30 || a.ExpiryTime != expiry || a.Up != 234 || a.Down != 789 {
+			t.Fatal(a)
+		}
+	}
+}
+
+func TestWeekdayShortcut(t *testing.T) {
+	zone := time.FixedZone("Tehran", 12600)
+	monday := 1
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, zone)
+	got, err := previewClientRenewal(ClientRenewalPreviewRequest{Weekday: &monday}, now.UnixMilli(), zone)
+	if err != nil || got.SuggestedExpiryTime != time.Date(2027, 1, 4, 0, 0, 0, 0, zone).UnixMilli() {
+		t.Fatalf("%+v %v", got, err)
 	}
 }

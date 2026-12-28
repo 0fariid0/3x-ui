@@ -14,21 +14,23 @@ import (
 )
 
 type GiftTarget struct {
-	ID    int    `json:"id"`
-	Email string `json:"email"`
-	Total int64  `json:"total"`
-	Born  int64  `json:"born"`
+	Expiry int64  `json:"expiry"`
+	ID     int    `json:"id"`
+	Email  string `json:"email"`
+	Total  int64  `json:"total"`
+	Born   int64  `json:"born"`
 }
 type GiftRow struct {
 	GiftTarget  `gorm:"embedded"`
-	Unavailable bool   `json:"unavailable"`
-	Pinned      bool   `json:"pinned"`
-	Enabled     bool   `json:"enabled"`
-	Expiry      int64  `json:"expiry"`
-	Used        int64  `json:"used"`
-	Team        string `json:"team"`
+	Unavailable bool `json:"unavailable"`
+	Pinned      bool `json:"pinned"`
+	Enabled     bool `json:"enabled"`
+
+	Used int64  `json:"used"`
+	Team string `json:"team"`
 }
 type GiftRequest struct {
+	Days    int64        `json:"days"`
 	ID      string       `json:"id"`
 	Amount  int64        `json:"amount"`
 	Targets []GiftTarget `json:"targets"`
@@ -64,8 +66,10 @@ func (s *ClientService) ApplyGift(req GiftRequest) (GiftResult, error) {
 	}
 	err := runSerializedTx(func(tx *gorm.DB) error {
 		now := time.Now().UnixMilli()
-		gift := model.TrafficGift{ID: req.ID, Amount: req.Amount, Issued: now, Expires: now + int64(6*time.Hour/time.Millisecond)}
+		gift := model.TrafficGift{ID: req.ID, Amount: req.Amount, Days: req.Days, Issued: now, Expires: now + int64(6*time.Hour/time.Millisecond)}
 		if req.Undo {
+			gift.Amount = 0
+			gift.Days = 0
 			if err := tx.Where("id = ? AND expires > ? AND reverted = ?", req.ID, now, false).First(&gift).Error; err != nil {
 				return errors.New("مهلت برگشت تمام شده یا قبلاً برگشت خورده است")
 			}
@@ -80,7 +84,7 @@ func (s *ClientService) ApplyGift(req GiftRequest) (GiftResult, error) {
 				return errGiftConflict
 			}
 		} else {
-			if req.Amount <= 0 || req.Amount > 10000<<30 || len(req.Targets) == 0 {
+			if (req.Amount == 0) == (req.Days == 0) || req.Days < -10000 || req.Days > 10000 || req.Amount < -(10000<<30) || req.Amount > 10000<<30 || len(req.Targets) == 0 {
 				return errors.New("مقدار یا فهرست هدیه معتبر نیست")
 			}
 			if err := tx.Where("expires <= ?", now).Delete(&model.TrafficGift{}).Error; err != nil {
@@ -91,10 +95,15 @@ func (s *ClientService) ApplyGift(req GiftRequest) (GiftResult, error) {
 			}
 		}
 		// Validate the reviewed identities, including creation time, before writing.
+		days := gift.Days != 0
+		clientCol, trafficCol, field := "total_gb", "total", "totalGB"
+		if days {
+			clientCol, trafficCol, field = "expiry_time", "expiry_time", "expiryTime"
+		}
 		ids := make([]int, 0, len(req.Targets))
 		want := map[int]GiftTarget{}
 		for _, v := range req.Targets {
-			if _, dup := want[v.ID]; dup || v.ID <= 0 || v.Total <= 0 || v.Total > (1<<53)-1-gift.Amount {
+			if _, dup := want[v.ID]; dup || v.ID <= 0 || (!days && (v.Total <= 0 || v.Total > (1<<53)-1-gift.Amount || v.Total+gift.Amount <= 0)) || (days && (v.Expiry == 0 || v.Expiry > 253402300799999 || v.Expiry < -253402300799999)) {
 				return errGiftConflict
 			}
 			want[v.ID] = v
@@ -123,24 +132,36 @@ func (s *ClientService) ApplyGift(req GiftRequest) (GiftResult, error) {
 		for _, v := range req.Targets {
 			r := records[v.ID]
 			from, to := v.Total, v.Total+gift.Amount
+			current := r.TotalGB
+			if days {
+				current = r.ExpiryTime
+				from = v.Expiry
+				to = from + gift.Days*86400000
+				if from < 0 {
+					to = from - gift.Days*86400000
+				}
+				if (from < 0 && to >= 0) || (from > 0 && to <= 0) || to > 253402300799999 {
+					return errors.New("مدت اشتراک نامعتبر است")
+				}
+			}
 			if req.Undo {
 				from, to = to, from
 			}
-			if r.Email != v.Email || r.CreatedAt != v.Born || r.TotalGB != from || len(links[v.ID]) == 0 {
+			if r.Email != v.Email || r.CreatedAt != v.Born || current != from || len(links[v.ID]) == 0 {
 				if !req.Undo {
 					return errGiftConflict
 				}
 				result.Skipped = append(result.Skipped, v.Email)
 				continue
 			}
-			upd := tx.Model(&model.ClientRecord{}).Where("id = ? AND email = ? AND total_gb = ?", v.ID, v.Email, from).Update("total_gb", to)
+			upd := tx.Model(&model.ClientRecord{}).Where("id = ? AND email = ? AND "+clientCol+" = ?", v.ID, v.Email, from).Update(clientCol, to)
 			if upd.Error != nil {
 				return upd.Error
 			}
 			if upd.RowsAffected != 1 {
 				return errGiftConflict
 			}
-			upd = tx.Model(&xray.ClientTraffic{}).Where("email = ? AND total = ?", v.Email, from).UpdateColumn("total", to)
+			upd = tx.Model(&xray.ClientTraffic{}).Where("email = ? AND "+trafficCol+" = ?", v.Email, from).UpdateColumn(trafficCol, to)
 			if upd.Error != nil {
 				return upd.Error
 			}
@@ -148,7 +169,11 @@ func (s *ClientService) ApplyGift(req GiftRequest) (GiftResult, error) {
 				return errGiftConflict
 			}
 			after := r
-			after.TotalGB = to
+			if days {
+				after.ExpiryTime = to
+			} else {
+				after.TotalGB = to
+			}
 			if err := recordClientLimitChange(tx, r, after, s.auditSource); err != nil {
 				return err
 			}
@@ -183,10 +208,10 @@ func (s *ClientService) ApplyGift(req GiftRequest) (GiftResult, error) {
 					continue
 				}
 				var old int64
-				if json.Unmarshal(c["totalGB"], &old) != nil || old != diff.before {
+				if json.Unmarshal(c[field], &old) != nil || old != diff.before {
 					return errGiftConflict
 				}
-				c["totalGB"] = json.RawMessage(strconv.FormatInt(diff.after, 10))
+				c[field] = json.RawMessage(strconv.FormatInt(diff.after, 10))
 				c["updated_at"] = json.RawMessage(strconv.FormatInt(now, 10))
 				delete(changes, email)
 			}

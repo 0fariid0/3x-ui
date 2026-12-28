@@ -9,6 +9,7 @@ import (
 )
 
 type ClientRenewalPreviewRequest struct {
+	Weekday    *int  `json:"weekday"`
 	ExpiryTime int64 `json:"expiryTime" example:"1893456000000"`
 	Reset      int   `json:"reset" example:"0"`
 	ResetDay   int   `json:"resetDay" example:"1"`
@@ -49,6 +50,19 @@ func (s *ClientService) PreviewRenewal(request ClientRenewalPreviewRequest, sett
 
 func previewClientRenewal(request ClientRenewalPreviewRequest, now int64, loc *time.Location) (*ClientRenewalPreview, error) {
 	preview := &ClientRenewalPreview{TimeZone: loc.String(), DelayedStart: request.ExpiryTime < 0}
+	if request.Weekday != nil {
+		day := *request.Weekday
+		if day < 0 || day > 6 {
+			return nil, common.NewError("invalid weekday")
+		}
+		current := time.UnixMilli(now).In(loc)
+		delta := (day - int(current.Weekday()) + 7) % 7
+		if delta == 0 {
+			delta = 7
+		}
+		preview.SuggestedExpiryTime = time.Date(current.Year(), current.Month(), current.Day()+delta, 0, 0, 0, 0, loc).UnixMilli()
+		return preview, nil
+	}
 	if request.ResetDay > 0 {
 		preview.SuggestedExpiryTime = nextCalendarRenewal(time.UnixMilli(now), request.ResetDay, loc).UnixMilli()
 		if preview.SuggestedExpiryTime <= now {

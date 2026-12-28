@@ -43,6 +43,7 @@ import { onNumber } from '@/utils/onNumber';
 import PromptModal from '@/components/feedback/PromptModal';
 import TextModal from '@/components/feedback/TextModal';
 
+import ManagedOutbound from './ManagedOutbound';
 import OutboundFormModal from './OutboundFormModal';
 import { isQuickRoutingVisible, setQuickRoutingVisible } from '@/lib/xray/custom-outbound-routing';
 import { getNordOutboundTag, propagateOutboundTagRename } from '../basics/helpers';
@@ -195,8 +196,11 @@ export default function OutboundsTab({
     setSubDrawerOpen(true);
     loadSubs();
   }
+  const [managed,setManaged]=useState<Record<string,unknown>|null>(null);
   function openEdit(idx: number) {
     const target = originalOutboundIndex(rowsRef.current, idx);
+    const item=templateSettings?.outbounds?.[target] as Record<string,unknown>;
+    if(item?.protocol==='openvpn'||item?.protocol==='masque'){setEditingIndex(target);setManaged(item);return}
     setEditingOutbound((templateSettings?.outbounds || [])[target] as Record<string, unknown>);
     setEditingIndex(target);
     setExistingTags(
@@ -495,6 +499,7 @@ export default function OutboundsTab({
                 menu={{
                   items: [
                     { key: 'warp', icon: <CloudOutlined />, label: 'WARP', onClick: onShowWarp },
+                    ...['openvpn','masque'].map(protocol=>({key:protocol,label:protocol==='openvpn'?'OpenVPN':'MASQUE',onClick:()=>{setEditingIndex(null);setManaged({protocol})}})),
                     { key: 'nord', icon: <ApiOutlined />, label: 'NordVPN', onClick: onShowNord },
                     { type: 'divider' },
                     { key: 'import', icon: <ImportOutlined />, label: t('pages.xray.importOutbounds'), onClick: () => setImportOpen(true) },
@@ -561,6 +566,7 @@ export default function OutboundsTab({
           />
         )}
 
+        {managed&&<ManagedOutbound item={managed} used={(templateSettings?.outbounds||[]).filter((_,i)=>i!==editingIndex).map(o=>o.tag)} quick={isQuickRoutingVisible(templateSettings,managed.tag)} close={()=>setManaged(null)} onSave={(ob,q)=>{onConfirm(ob,q);setManaged(null)}}/>}
         <OutboundFormModal
           open={modalOpen}
           outbound={editingOutbound}

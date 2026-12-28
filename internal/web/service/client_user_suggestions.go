@@ -33,13 +33,15 @@ func (s *ClientService) ListUserSuggestions(ctx context.Context, search string) 
 }
 
 type UnattachedRecord struct {
-	Id     int    `json:"id"`
-	Email  string `json:"email"`
-	Enable bool   `json:"enable"`
+	Broken     bool   `json:"broken"`
+	HasTraffic bool   `json:"hasTraffic"`
+	Id         int    `json:"id"`
+	Email      string `json:"email"`
+	Enable     bool   `json:"enable"`
 }
 
 func (s *ClientService) Unattached(ctx context.Context) ([]UnattachedRecord, error) {
 	rows := make([]UnattachedRecord, 0)
-	err := database.GetDB().WithContext(ctx).Table("clients").Select("id,email,enable").Where("NOT EXISTS (SELECT 1 FROM client_inbounds ci JOIN inbounds i ON i.id=ci.inbound_id WHERE ci.client_id=clients.id)").Order("id").Find(&rows).Error
+	err := database.GetDB().WithContext(ctx).Table("clients").Select("id,email,enable, EXISTS (SELECT 1 FROM client_inbounds x WHERE x.client_id=clients.id) AS broken, EXISTS (SELECT 1 FROM client_traffics t WHERE t.email=clients.email) AS has_traffic").Where("NOT EXISTS (SELECT 1 FROM client_inbounds ci JOIN inbounds i ON i.id=ci.inbound_id WHERE ci.client_id=clients.id)").Order("id").Find(&rows).Error
 	return rows, err
 }

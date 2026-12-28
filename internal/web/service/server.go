@@ -1386,6 +1386,10 @@ func (s *ServerService) GetConfigJson() (any, error) {
 }
 
 func (s *ServerService) GetDb() ([]byte, error) {
+	if !dbTransferLock.TryLock() {
+		return nil, common.NewError("a backup or restore is already running")
+	}
+	defer dbTransferLock.Unlock()
 	if database.IsPostgres() {
 		return s.exportPostgresDB()
 	}
@@ -1492,6 +1496,10 @@ func sanitizeBackupHost(host string) string {
 // it returns a .db SQLite database built from the live data. Either output can
 // then seed a panel running on the other backend.
 func (s *ServerService) GetMigration() ([]byte, string, error) {
+	if !dbTransferLock.TryLock() {
+		return nil, "", common.NewError("a backup or restore is already running")
+	}
+	defer dbTransferLock.Unlock()
 	if database.IsPostgres() {
 		tmp, err := os.CreateTemp("", "x-ui-migration-*.db")
 		if err != nil {
@@ -1524,6 +1532,10 @@ func (s *ServerService) GetMigration() ([]byte, string, error) {
 }
 
 func (s *ServerService) ImportDB(file multipart.File) error {
+	if !dbTransferLock.TryLock() {
+		return common.NewError("a backup or restore is already running")
+	}
+	defer dbTransferLock.Unlock()
 	if database.IsPostgres() {
 		return s.importPostgresDB(file)
 	}
@@ -2500,3 +2512,5 @@ func (s *ServerService) GetNewmlkem768() (any, error) {
 func (s *Status) MetricAvailable(key string) bool {
 	return s != nil && !slices.Contains(s.UnavailableMetrics, key)
 }
+
+var dbTransferLock sync.Mutex

@@ -49,8 +49,12 @@ func (s *XraySettingService) CheckXrayConfig(XrayTemplateConfig string) error {
 		return common.NewError("xray template config invalid:", err)
 	}
 	if len(xrayConfig.OutboundConfigs) > 0 {
+		safe, err := panelOpenVPN.TransformRedacted(json.RawMessage(xrayConfig.OutboundConfigs))
+		if err != nil {
+			return err
+		}
 		var outbounds []json.RawMessage
-		if err := json.Unmarshal(xrayConfig.OutboundConfigs, &outbounds); err != nil {
+		if err := json.Unmarshal(safe, &outbounds); err != nil {
 			return common.NewError("xray template config invalid: outbounds is not an array:", err)
 		}
 		coreVersion := "Unknown"

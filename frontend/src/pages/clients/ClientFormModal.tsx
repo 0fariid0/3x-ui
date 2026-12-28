@@ -861,6 +861,13 @@ reset: Number(values.reset) || 0,
                             />
                           </Form.Item>
                         </Col>
+                        {!delayedStart&&<Col span={24}>
+                         <Select style={{width:'100%'}} value={undefined} placeholder={fa?'تنظیم انقضا در نیمه‌شب روز انتخابی و تمدید هر ۷ روز (زمان پنل)':'Set expiry to next weekday at midnight, repeat every 7 days (panel time)'}
+                         options={[6,0,1,2,3,4,5].map(value=>({value,label:new Intl.DateTimeFormat(fa?'fa-IR':'en',{weekday:'long',timeZone:'UTC'}).format(Date.UTC(2025,5,1+value))}))}
+                         onChange={async weekday=>{
+                         const res=await HttpUtil.post<Preview>('/panel/api/clients/renewalPreview',{weekday},{headers:{'Content-Type':'application/json'}});
+                         if(res.success&&res.obj?.suggestedExpiryTime){methods.setValue('resetDay',0,{shouldDirty:true});methods.setValue('reset',7,{shouldDirty:true});methods.setValue('expiryDate',res.obj.suggestedExpiryTime,{shouldDirty:true})}
+                         }}/></Col>}
                         <Col xs={12} md={6}>
                           <FormField
                             name="reset"
