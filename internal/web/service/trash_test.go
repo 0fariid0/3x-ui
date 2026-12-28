@@ -29,6 +29,9 @@ func TestTrashRoundtrip(t *testing.T) {
 	if e := db.First(&row).Error; e != nil {
 		t.Fatal(e)
 	}
+	if rows, err := TrashSummaries(); err != nil || len(rows) != 1 || rows[0].Remaining == nil || *rows[0].Remaining != 445 {
+		t.Fatalf("trash remaining: %+v %v", rows, err)
+	}
 	if e := RestoreDeleted(row.ID); e != nil {
 		t.Fatal(e)
 	}

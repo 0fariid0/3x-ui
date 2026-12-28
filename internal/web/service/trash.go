@@ -191,3 +191,38 @@ func restoreDeleted(id int64, req *TrashRenewal, source string) error {
 	}
 	return err
 }
+
+// Only expose quota information, never the saved credentials.
+type TrashSummary struct {
+	ID        int64
+	Email     string
+	Until     int64
+	Remaining *int64
+	Unlimited bool
+}
+
+func TrashSummaries() ([]TrashSummary, error) {
+	db := database.GetDB()
+	out := []TrashSummary{}
+	var batch []model.ClientTrash
+	err := db.Where("until > ?", time.Now().UnixMilli()).FindInBatches(&batch, 100, func(_ *gorm.DB, _ int) error {
+		for _, row := range batch {
+			item := TrashSummary{ID: row.ID, Email: row.Email, Until: row.Until}
+			var d deletedClient
+			if json.Unmarshal([]byte(row.Snapshot), &d) == nil && d.Record.Email == row.Email {
+				if d.Record.TotalGB == 0 {
+					item.Unlimited = true
+				} else if d.Record.TotalGB > 0 && d.Traffic.Email == row.Email {
+					left := max(int64(0), d.Record.TotalGB-d.Traffic.Up-d.Traffic.Down)
+					item.Remaining = &left
+				}
+			}
+			out = append(out, item)
+		}
+		return nil
+	}).Error
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out, err
+}

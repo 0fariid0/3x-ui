@@ -3,18 +3,14 @@ package controller
 import (
 	"errors"
 	"github.com/gin-gonic/gin"
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
-	"time"
 )
 
 func diagnose(c *gin.Context) {
 	switch c.Param("action") {
 	case "trash":
-		var rows []model.ClientTrash
-		err := database.GetDB().Select("id,email,until").Where("until>?", time.Now().UnixMilli()).Order("id desc").Find(&rows).Error
+		rows, err := service.TrashSummaries()
 		jsonObj(c, rows, err)
 	case "restore":
 		var req struct{ ID int64 }

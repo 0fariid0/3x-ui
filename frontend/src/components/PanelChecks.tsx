@@ -1,9 +1,9 @@
 import {useState} from 'react';
 import {Button,Modal,Tag,Alert,Input,Popconfirm,Empty,Space,Spin,theme} from 'antd';
 import {DeleteOutlined,AuditOutlined,HistoryOutlined,BranchesOutlined} from '@ant-design/icons';
-import { HttpUtil } from '@/utils';
+import { HttpUtil, SizeFormatter } from '@/utils';
 import {usePanelDateTime} from '@/hooks/usePanelDateTime';
-type Item={At?:number;PID?:number;Version?:string;Exit?:string;Detail?:string;Action?:string;Frames?:string;ID?:number;Email?:string;Reason?:string;Source?:string;Mismatch?:boolean;Until?:number};
+type Item={Remaining?:number|null;Unlimited?:boolean;At?:number;PID?:number;Version?:string;Exit?:string;Detail?:string;Action?:string;Frames?:string;ID?:number;Email?:string;Reason?:string;Source?:string;Mismatch?:boolean;Until?:number};
 const modes={trash:['سطل زباله',DeleteOutlined],accounts:['بررسی کاربران',AuditOutlined],routes:['تداخل مسیرها',BranchesOutlined],incident:['قطعی‌های اخیر',HistoryOutlined]} as const;
 async function call<T>(action:string,ID?:number){
  const r=await HttpUtil.post<T>('/panel/api/server/diagnose/'+action,{ID},{silent:true,headers:{'Content-Type':'application/json'}});
@@ -45,8 +45,10 @@ export default function PanelChecks({mode,refresh}:{mode:keyof typeof modes;refr
  <div style={{lineHeight:1.9}}>{x.Detail}</div>
  {x.Frames&&<div dir="ltr" style={{fontSize:12,marginBlock:6}}><code>{x.Frames}</code></div>}
  <div style={{marginTop:6,color:token.colorTextSecondary}}>پیشنهاد: {x.Action}</div>
- </details>:<div key={i} style={{padding:12,borderRadius:12,marginBottom:6,background:token.colorFillAlter,borderInlineStart:'3px solid '+(x.Mismatch?token.colorError:token.colorPrimary),display:'flex',gap:8,alignItems:'center',justifyContent:'space-between',overflowWrap:'anywhere'}}>
+ </details>:<div key={i} style={{padding:12,borderRadius:12,marginBottom:6,background:token.colorFillAlter,borderInlineStart:'3px solid '+(x.Mismatch?token.colorError:token.colorPrimary),display:mode==='trash'?'grid':'flex',gridTemplateColumns:'minmax(0,1fr) auto minmax(0,1fr)',gap:8,alignItems:'center',justifyContent:'space-between',overflowWrap:'anywhere'}}>
  <div><bdi>{x.Email}</bdi> {x.Mismatch&&<Tag color="red">اختلاف</Tag>} {x.Reason}<div style={{fontSize:12,color:token.colorTextSecondary}}>{x.Source}{x.Until&&<>مهلت: <bdi>{formatDateTime(x.Until)}</bdi></>}</div></div>
- {mode==='trash'&&<Popconfirm title="بازیابی با همان اطلاعات اتصال و مصرف؟" onConfirm={()=>load('restore',x.ID)}><Button type="primary" size="small" disabled={busy}>بازیابی</Button></Popconfirm>}</div>)}
+ {mode==='trash'&&<><div style={{textAlign:'center',border:'1px solid '+token.colorErrorBorder,background:token.colorErrorBg,color:token.colorErrorText,borderRadius:8,padding:'3px 9px',fontSize:12}}>
+ <div>باقی‌مانده</div><bdi dir="ltr" style={{fontWeight:650,whiteSpace:'nowrap'}}>{x.Unlimited?'∞':x.Remaining==null?'—':x.Remaining===0?'0 B':SizeFormatter.sizeFormat(x.Remaining)}</bdi>
+ </div><div style={{justifySelf:'end'}}><Popconfirm title="بازیابی با همان اطلاعات اتصال و مصرف؟" onConfirm={()=>load('restore',x.ID)}><Button type="primary" size="small" disabled={busy}>بازیابی</Button></Popconfirm></div></>}</div>)}
  </div></Spin></div></Modal></>
 }

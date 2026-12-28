@@ -17,7 +17,6 @@ import {
   Popover,
   Result,
   Row,
-  Select,
   Spin,
   Statistic,
   Switch,
@@ -47,7 +46,6 @@ import {
   RestOutlined,
   RetweetOutlined,
   SearchOutlined,
-  SortAscendingOutlined,
   StopOutlined,
   TagsOutlined,
   TeamOutlined,
@@ -319,7 +317,7 @@ export default function ClientsPage() {
   const [filters, setFilters] = useState<ClientFilters>(initial.filters);
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
 
-  const savedHeader = /^header-(pinned|enable|online|email|connectedInbound|group|inboundIds|traffic|speed|remaining|duration|lastOnline|lastSubFetch):(ascend|descend)$/.exec(initial.sort);
+  const savedHeader = /^header-(enable|online|email|connectedInbound|group|inboundIds|traffic|speed|remaining|duration|lastOnline|lastSubFetch):(ascend|descend)$/.exec(initial.sort);
   const initialSort = savedHeader ? {column:'header-'+savedHeader[1],order:savedHeader[2] as 'ascend'|'descend'} : SORT_OPTIONS.find((o) => o.value === initial.sort) ?? DEFAULT_SORT;
   const [sortColumn, setSortColumn] = useState<string | null>(initialSort.column);
   const [sortOrder, setSortOrder] = useState<'ascend' | 'descend' | null>(initialSort.order);
@@ -1117,7 +1115,7 @@ export default function ClientsPage() {
   },[prefs]);
   const locked=(key:string)=>key==='email'||key==='actions';
   const widthFor=(key:string,base:number)=>Math.max(Math.min(base,120),Math.min(520,Number(prefs[key]?.width)||base));
-  const compactWidths: Record<string,number> = {pinned:68,actions:148,enable:57,online:76,email:125,connectedInbound:107,group:90,inboundIds:113,traffic:180,speed:154,remaining:100,expiryTime:108,lastOnline:146,lastSubFetch:146};
+  const compactWidths: Record<string,number> = {pinned:46,actions:148,enable:57,online:76,email:125,connectedInbound:107,group:90,inboundIds:113,traffic:180,speed:154,remaining:100,expiryTime:108,lastOnline:146,lastSubFetch:146};
   const visible=columns.filter(col=>!col.hidden&&(locked(String(col.key))||!prefs[String(col.key)]?.hidden));
   const tableMin=visible.reduce((n,col)=>n+compactWidths[String(col.key)],36);
   const [gridHost,setGridHost]=useState<HTMLDivElement|null>(null);
@@ -1139,15 +1137,13 @@ export default function ClientsPage() {
     const selected=sortColumn===field;
     const min=compactWidths[key];
     const weight=flexWeight(col);
-    const sortable=key!=='actions';
+    const sortable=key!=='actions'&&key!=='pinned';
     return {...col,width:min+Math.floor(extraSpace*weight/weights),className:'client-col-'+key,
       sorter:sortable,sortOrder:selected?sortOrder:null,
       sortDirections:['descend','ascend'],
       onCell:record=>({title:key==='email'?record.email:undefined}),
     };
   });
-  const sortChoices=SORT_OPTIONS.map(o=>({value:o.value,label:t(o.labelKey)}));
-  if(activeHeader)sortChoices.push({value:sortValueFor(sortColumn,sortOrder),label:String(activeHeader.title)+(sortOrder==='descend'?' ↓':' ↑')});
   useEffect(()=>{
     if(sortColumn?.startsWith('header-')&&!activeHeader){
       setSortColumn(DEFAULT_SORT.column);setSortOrder(DEFAULT_SORT.order);
@@ -1492,19 +1488,6 @@ export default function ClientsPage() {
                             {!isMobile && t('filter')}
                           </Button>
                         </Badge>
-                        <Select
-                          value={sortValueFor(sortColumn, sortOrder)}
-                          aria-label={t('sort')}
-                          size={isMobile ? 'small' : 'middle'}
-                          suffix={<SortAscendingOutlined />}
-                          style={{ minWidth: isMobile ? 130 : 200 }}
-                          onChange={(value) => {
-                            const opt = SORT_OPTIONS.find((o) => o.value === value);
-                            setSortColumn(opt?.column ?? null);
-                            setSortOrder(opt?.order ?? null);
-                          }}
-                          options={sortChoices}
-                        />
                         {activeCount > 0 && (
                           <Button
                             size={isMobile ? 'small' : 'middle'}
@@ -1597,9 +1580,6 @@ export default function ClientsPage() {
                           dataSource={sortedClients}
                           loading={transitioning}
                           rowKey="email"
-                          onRow={record => ({onClick: e => {
-                            if (!(e.target as HTMLElement).closest('a,button,input,label,[role="button"],[role="switch"],.ant-table-selection-column,.ant-dropdown-trigger,.anticon') && !window.getSelection()?.toString()) void onShowInfo(record.email);
-                          }})}
                           rowSelection={rowSelection}
                           pagination={tablePagination}
                           size="small"
