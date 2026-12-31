@@ -1030,6 +1030,7 @@
       "destinationTracking": "Destination tracking",
       "destinationTrackingDesc": "Stores domain/IP and connection counts in five one-minute buckets. Rates are temporary. Changing this setting may restart the core.",
       "destinationsTab": "Destinations",
+      "zeroRemaining": "Zero remaining traffic",
       "ratesWarming": "Measuring…",
       "ratesMissing": "Speed unavailable. Requires Fara core 3.9.52 in normal mode.",
       "ratesLimited": "Partial sample: destination limit reached.",

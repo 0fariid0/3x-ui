@@ -88,6 +88,11 @@ func (a *ClientController) initRouter(g *gin.RouterGroup) {
 	})
 	g.GET("/usageAlerts", a.getUsageAlerts)
 
+	g.GET("/trash/status", func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		paused, err := service.TrashPaused()
+		jsonObj(c, gin.H{"purgePaused": paused, "retentionDays": 7}, err)
+	})
 	g.POST("/trash/usage", a.trashUsage)
 	g.POST("/trash/renew", a.trashRenew)
 	g.POST("/add", a.create)

@@ -39,10 +39,19 @@ func TrashUsage(k TrashIdentity) (map[string]any, error) {
 	if active != 0 {
 		return nil, errTrashIdentity
 	}
+	start, err := trashPause(db)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UnixMilli()
+	cutoff := now
+	if start > 0 {
+		cutoff = start
+	}
 	var row model.ClientTrash
-	if err := db.Where("email=? AND until>?", k.Email, time.Now().UnixMilli()).Order("id DESC").First(&row).Error; err != nil {
+	if err := db.Where("email=? AND until>?", k.Email, cutoff).Order("id DESC").First(&row).Error; err != nil {
 		if database.IsNotFound(err) {
-			return map[string]any{"absent": true}, nil
+			return map[string]any{"absent": true, "purgePaused": start > 0}, nil
 		}
 		return nil, err
 	}
@@ -50,7 +59,10 @@ func TrashUsage(k TrashIdentity) (map[string]any, error) {
 	if json.Unmarshal([]byte(row.Snapshot), &d) != nil || !k.matches(d.Record) || d.Traffic.Email != k.Email {
 		return nil, errTrashIdentity
 	}
-	return map[string]any{"trashId": row.ID, "until": row.Until, "email": row.Email, "totalBytes": d.Record.TotalGB, "up": d.Traffic.Up, "down": d.Traffic.Down, "expiryTime": d.Record.ExpiryTime, "lastOnline": d.Traffic.LastOnline, "enable": false}, nil
+	if start > 0 {
+		row.Until = now + min(retentionMS, row.Until-start)
+	}
+	return map[string]any{"purgePaused": start > 0, "trashId": row.ID, "until": row.Until, "email": row.Email, "totalBytes": d.Record.TotalGB, "up": d.Traffic.Up, "down": d.Traffic.Down, "expiryTime": d.Record.ExpiryTime, "lastOnline": d.Traffic.LastOnline, "enable": false}, nil
 }
 
 func (s *ClientService) RenewTrash(req TrashRenewal) error {

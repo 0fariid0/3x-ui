@@ -17,7 +17,13 @@ type deletedClient struct {
 }
 
 func PurgeTrash() {
-	database.GetDB().Where("until <= ?", time.Now().UnixMilli()).Delete(&model.ClientTrash{})
+	_ = runSerializedTx(func(tx *gorm.DB) error {
+		start, err := trashPause(tx)
+		if err != nil || start > 0 {
+			return err
+		}
+		return tx.Where("until <= ?", time.Now().UnixMilli()).Delete(&model.ClientTrash{}).Error
+	})
 }
 func snapshots(ids []int) (map[int]model.ClientTrash, error) {
 	out := map[int]model.ClientTrash{}
@@ -74,10 +80,13 @@ func saveDeleted(tx *gorm.DB, rows map[int]model.ClientTrash, ids []int) error {
 }
 func RestoreDeleted(id int64) error { return restoreDeleted(id, nil, "") }
 func restoreDeleted(id int64, req *TrashRenewal, source string) error {
+	return restoreOne(id, req, source, true)
+}
+func restoreOne(id int64, req *TrashRenewal, source string, restart bool) error {
 	var email string
 	err := runSerializedTx(func(tx *gorm.DB) error {
 		var row model.ClientTrash
-		if e := tx.Where("id=? AND until > ?", id, time.Now().UnixMilli()).First(&row).Error; e != nil {
+		if e := tx.Where("id=? AND until > (?)", id, trashCutoff(tx)).First(&row).Error; e != nil {
 			return e
 		}
 		var d deletedClient
@@ -187,7 +196,9 @@ func restoreDeleted(id int64, req *TrashRenewal, source string) error {
 	})
 	if err == nil {
 		withdrawClientTombstones(email)
-		(&XrayService{}).SetToNeedRestart()
+		if restart {
+			(&XrayService{}).SetToNeedRestart()
+		}
 	}
 	return err
 }
@@ -205,7 +216,7 @@ func TrashSummaries() ([]TrashSummary, error) {
 	db := database.GetDB()
 	out := []TrashSummary{}
 	var batch []model.ClientTrash
-	err := db.Where("until > ?", time.Now().UnixMilli()).FindInBatches(&batch, 100, func(_ *gorm.DB, _ int) error {
+	err := db.Where("until > (?)", trashCutoff(db)).FindInBatches(&batch, 100, func(_ *gorm.DB, _ int) error {
 		for _, row := range batch {
 			item := TrashSummary{ID: row.ID, Email: row.Email, Until: row.Until}
 			var d deletedClient

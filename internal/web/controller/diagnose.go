@@ -12,6 +12,20 @@ func diagnose(c *gin.Context) {
 	case "trash":
 		rows, err := service.TrashSummaries()
 		jsonObj(c, rows, err)
+	case "trashPause", "trashResume":
+		err := service.SetTrashPaused(c.Param("action") == "trashPause")
+		jsonObj(c, true, err)
+	case "restoreAll":
+		var req struct{ IDs []int64 }
+		if c.ShouldBindJSON(&req) != nil {
+			jsonObj(c, nil, errors.New("شناسه نامعتبر"))
+			return
+		}
+		result, err := service.RestoreAllTrash(req.IDs)
+		if result.Restored > 0 {
+			notifyClientsChanged()
+		}
+		jsonObj(c, result, err)
 	case "restore":
 		var req struct{ ID int64 }
 		if c.ShouldBindJSON(&req) != nil || req.ID <= 0 {

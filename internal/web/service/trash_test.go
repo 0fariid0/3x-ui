@@ -4,7 +4,9 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"strconv"
 	"testing"
+	"time"
 )
 
 func TestTrashRoundtrip(t *testing.T) {
@@ -32,8 +34,8 @@ func TestTrashRoundtrip(t *testing.T) {
 	if rows, err := TrashSummaries(); err != nil || len(rows) != 1 || rows[0].Remaining == nil || *rows[0].Remaining != 445 {
 		t.Fatalf("trash remaining: %+v %v", rows, err)
 	}
-	if e := RestoreDeleted(row.ID); e != nil {
-		t.Fatal(e)
+	if result, e := RestoreAllTrash([]int64{row.ID + 1, row.ID}); e != nil || result.Restored != 1 || result.Failed != 1 {
+		t.Fatal(result, e)
 	}
 	if rows, e := CheckAccounts(); e != nil || len(rows) != 2 {
 		t.Fatalf("diagnostic: %v %v", rows, e)
@@ -67,6 +69,21 @@ func TestTrashBotRenew(t *testing.T) {
 				t.Fatal("identity")
 			}
 			k := TrashIdentity{c.Email, c.ID}
+			if reset {
+				if err := SetTrashPaused(true); err != nil {
+					t.Fatal(err)
+				}
+				now := time.Now().UnixMilli()
+				db.Model(&model.Setting{}).Where("key=?", pauseKey).Update("value", strconv.FormatInt(now-86400000, 10))
+				db.Model(&model.ClientTrash{}).Where("email=?", c.Email).Update("until", now-3600000)
+				PurgeTrash()
+				if rows, err := TrashSummaries(); err != nil || len(rows) != 1 {
+					t.Fatal(rows, err)
+				}
+				if u, err := TrashUsage(k); err != nil || u["purgePaused"] != true || u["until"].(int64) <= now {
+					t.Fatal(u, err)
+				}
+			}
 			u, e := TrashUsage(k)
 			if e != nil || u["up"] != int64(55) || u["totalBytes"] != int64(500) {
 				t.Fatal(u, e)
@@ -95,5 +112,21 @@ func TestTrashBotRenew(t *testing.T) {
 				t.Fatal(r, ct)
 			}
 		})
+	}
+}
+
+func TestTrashResume(t *testing.T) {
+	setupBulkDB(t)
+	db := database.GetDB()
+	now := time.Now().UnixMilli()
+	db.Create(&model.Setting{Key: pauseKey, Value: strconv.FormatInt(now-2*retentionMS, 10)})
+	db.Create(&model.ClientTrash{Email: "old", Until: now - 2*retentionMS + 60000})
+	db.Create(&model.ClientTrash{Email: "new", Until: now + retentionMS})
+	if err := SetTrashPaused(false); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := TrashSummaries()
+	if err != nil || len(rows) != 2 || rows[0].Until-now > retentionMS+5000 || rows[1].Until-now < 60000 || rows[1].Until-now > 65000 {
+		t.Fatal(rows, err)
 	}
 }

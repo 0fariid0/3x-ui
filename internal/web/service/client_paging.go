@@ -275,12 +275,15 @@ func (q clientQuery) applyParams(tx *gorm.DB, params ClientPageParams, onlines [
 func (q clientQuery) bucketCond(buckets, onlines []string) (string, []any) {
 	conds := make([]string, 0, len(buckets))
 	args := make([]any, 0, len(buckets))
+	zero := false
 	for _, b := range buckets {
 		switch b {
 		case "active":
 			conds = append(conds, "("+sqlClientEnabled+" AND NOT "+q.depletedExpr()+")")
 		case "deactive":
 			conds = append(conds, "(NOT "+sqlClientEnabled+")")
+		case "zero-remaining":
+			zero = true
 		case "depleted":
 			conds = append(conds, q.depletedExpr())
 		case "expiring":
@@ -295,6 +298,13 @@ func (q clientQuery) bucketCond(buckets, onlines []string) (string, []any) {
 			// cannot silently empty the table.
 			conds = append(conds, "(1 = 1)")
 		}
+	}
+	if zero {
+		quota := "(c.total_gb > 0 AND " + q.usedExpr + " >= c.total_gb)"
+		if len(conds) == 0 {
+			return quota, nil
+		}
+		return "(" + quota + " AND (" + strings.Join(conds, " OR ") + "))", args
 	}
 	return "(" + strings.Join(conds, " OR ") + ")", args
 }

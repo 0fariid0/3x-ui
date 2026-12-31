@@ -152,6 +152,14 @@ func TestListPagedFilters(t *testing.T) {
 			want:   []string{"alpha@x", "bravo@x", "charlie@x", "delta@x", "echo@x", "foxtrot@x", "golf@x", "hotel@x", "india@x", "juliet@x", "kilo_1@x", "kilo1@x"},
 		},
 		{
+			name:   "zero remaining excludes unlimited and expired with data",
+			params: ClientPageParams{PageSize: 50, Filter: "zero-remaining"},
+			want:   []string{"charlie@x"},
+		}, {
+			name:   "zero remaining narrows other buckets",
+			params: ClientPageParams{PageSize: 50, Filter: "depleted,zero-remaining"},
+			want:   []string{"charlie@x"},
+		}, {
 			name:   "depleted bucket covers quota and expiry",
 			params: ClientPageParams{PageSize: 50, Filter: "depleted"},
 			want:   []string{"charlie@x", "delta@x", "foxtrot@x"},

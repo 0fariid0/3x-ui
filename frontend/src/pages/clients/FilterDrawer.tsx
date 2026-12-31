@@ -33,7 +33,7 @@ interface FilterDrawerProps {
   nodes: NodeRecord[];
 }
 
-const BUCKET_KEYS = ['active', 'expiring', 'depleted', 'deactive', 'online'] as const;
+const BUCKET_KEYS = ['active', 'expiring', 'depleted', 'deactive', 'online', 'zero-remaining'] as const;
 
 export default function FilterDrawer({
   open,
@@ -262,6 +262,7 @@ function bucketLabel(key: string, t: (k: string) => string): string {
   switch (key) {
     case 'active': return t('subscription.active');
     case 'expiring': return t('depletingSoon');
+    case 'zero-remaining': return t('pages.clients.zeroRemaining');
     case 'depleted': return t('depleted');
     case 'deactive': return t('disabled');
     case 'online': return t('online');
