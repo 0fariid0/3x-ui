@@ -122,11 +122,23 @@ func TestTrashResume(t *testing.T) {
 	db.Create(&model.Setting{Key: pauseKey, Value: strconv.FormatInt(now-2*retentionMS, 10)})
 	db.Create(&model.ClientTrash{Email: "old", Until: now - 2*retentionMS + 60000})
 	db.Create(&model.ClientTrash{Email: "new", Until: now + retentionMS})
+	db.Create(&model.ClientTrash{Email: "expired", Until: now - 3*retentionMS})
 	if err := SetTrashPaused(false); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := TrashSummaries()
-	if err != nil || len(rows) != 2 || rows[0].Until-now > retentionMS+5000 || rows[1].Until-now < 60000 || rows[1].Until-now > 65000 {
+	if err != nil || len(rows) != 2 || rows[0].Until-now > retentionMS+5000 || rows[1].Until-now < retentionMS || rows[0].Until != rows[1].Until {
 		t.Fatal(rows, err)
+	}
+
+	paused, resumed, err := TrashStatus()
+	if err != nil || paused || resumed+retentionMS != rows[0].Until {
+		t.Fatal(paused, resumed, err)
+	}
+	if err := SetTrashPaused(false); err != nil {
+		t.Fatal(err)
+	}
+	if _, again, e := TrashStatus(); e != nil || again != resumed {
+		t.Fatal("duplicate resume changed clock", again, e)
 	}
 }

@@ -60,7 +60,7 @@ func TrashUsage(k TrashIdentity) (map[string]any, error) {
 		return nil, errTrashIdentity
 	}
 	if start > 0 {
-		row.Until = now + min(retentionMS, row.Until-start)
+		row.Until = now + retentionMS
 	}
 	return map[string]any{"purgePaused": start > 0, "trashId": row.ID, "until": row.Until, "email": row.Email, "totalBytes": d.Record.TotalGB, "up": d.Traffic.Up, "down": d.Traffic.Down, "expiryTime": d.Record.ExpiryTime, "lastOnline": d.Traffic.LastOnline, "enable": false}, nil
 }

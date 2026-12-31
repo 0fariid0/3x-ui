@@ -44,7 +44,7 @@ export default function PanelChecks({mode,refresh}:{mode:keyof typeof modes;refr
  <Space><Switch aria-label="توقف حذف خودکار" checked={!!paused} disabled={busy||paused===undefined} onChange={v=>void load(v?'trashPause':'trashResume')}/>توقف حذف خودکار</Space>
  <Popconfirm title={'بازیابی همهٔ '+rows.length+' مورد سطل، حتی موارد خارج از جست‌وجو؟'} description="اطلاعات اتصال قبلی بازیابی می‌شود. موارد ناسازگار در سطل می‌مانند." okText="بازیابی همه" cancelText="انصراف" onConfirm={()=>load('restoreAll')}>
  <Button type="primary" size="small" disabled={busy||!!error||!rows.length}>بازیابی همه ({rows.length})</Button></Popconfirm></Space>}
- {mode==='trash'&&paused&&<small style={{color:token.colorWarningText}}>مهلت حذف متوقف است. پس از ادامه، زمان باقی‌مانده حفظ می‌شود.</small>}
+ {mode==='trash'&&paused&&<small style={{color:token.colorWarningText}}>مهلت حذف متوقف است. با فعال‌سازی دوبارهٔ حذف خودکار، مهلت ۷ روزه از نو شروع می‌شود.</small>}
  {result&&<Alert title={result} type="info" showIcon/>}
  {error&&<Alert type="error" showIcon title={error}/>}
  <Space wrap>{mode!=='incident'&&<Input placeholder="جست‌وجو…" allowClear value={query} onChange={e=>setQuery(e.target.value)}/>}<Button disabled={busy} onClick={()=>void load()}>تازه‌سازی</Button>

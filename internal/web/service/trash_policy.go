@@ -9,6 +9,7 @@ import (
 	"time"
 )
 
+const resumeKey = "trashResumedAt"
 const pauseKey = "trashPausedAt"
 const retentionMS = int64(7 * 24 * time.Hour / time.Millisecond)
 
@@ -23,12 +24,28 @@ func trashPause(db *gorm.DB) (int64, error) {
 	return strconv.ParseInt(s.Value, 10, 64)
 }
 
-func TrashPaused() (bool, error) {
-	v, e := trashPause(database.GetDB())
-	return v > 0, e
+// Read both fields from one snapshot so a concurrent resume cannot split them.
+func TrashStatus() (bool, int64, error) {
+	var settings []model.Setting
+	if err := database.GetDB().Where("key IN ?", []string{pauseKey, resumeKey}).Find(&settings).Error; err != nil {
+		return false, 0, err
+	}
+	var paused bool
+	var resumed int64
+	for _, s := range settings {
+		v, err := strconv.ParseInt(s.Value, 10, 64)
+		if err != nil {
+			return false, 0, err
+		}
+		if s.Key == pauseKey {
+			paused = v > 0
+		} else {
+			resumed = v
+		}
+	}
+	return paused, resumed, nil
 }
 
-// The cutoff is frozen for all readers, including the bot and the hourly purge.
 func trashCutoff(db *gorm.DB) *gorm.DB {
 	return db.Model(&model.Setting{}).Select("COALESCE(MAX(CAST(value AS BIGINT)), ?)", time.Now().UnixMilli()).Where("key = ?", pauseKey)
 }
@@ -46,9 +63,14 @@ func SetTrashPaused(pause bool) error {
 		if pause {
 			return tx.Create(&model.Setting{Key: pauseKey, Value: strconv.FormatInt(now, 10)}).Error
 		}
-		// Rows added during a pause get at most seven days on resume.
-		delta := max(now-start, int64(0))
-		if err := tx.Model(&model.ClientTrash{}).Where("until > ?", start).UpdateColumn("until", gorm.Expr("CASE WHEN until > ? THEN ? ELSE until + ? END", start+retentionMS, now+retentionMS, delta)).Error; err != nil {
+		// Restart a full window only for recoverable snapshots. Do not revive expired rows.
+		if err := tx.Model(&model.ClientTrash{}).Where("until > ?", start).UpdateColumn("until", now+retentionMS).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("key = ?", resumeKey).Delete(&model.Setting{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Create(&model.Setting{Key: resumeKey, Value: strconv.FormatInt(now, 10)}).Error; err != nil {
 			return err
 		}
 		return tx.Where("key = ?", pauseKey).Delete(&model.Setting{}).Error
