@@ -1,6 +1,8 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { keys } from '@/api/queryKeys';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Empty, message, Modal, Popconfirm, Select, Spin, Tabs, Tag, Tooltip, theme } from 'antd';
+import { Switch, Input, Button, Empty, message, Modal, Popconfirm, Select, Spin, Tabs, Tag, Tooltip, theme } from 'antd';
 import {
   AlertOutlined,
   AppstoreOutlined,
@@ -32,6 +34,8 @@ interface ReportInbound { id: number; tag: string; remark?: string; protocol?: s
 interface InboundSpeed { up: number; down: number; seenAt: number; }
 interface TrafficDelta { Tag?: string; Up?: number; Down?: number; IsInbound?: boolean; }
 interface DestinationSummary { service: string; owner?: string; connections: number; destinations: number; lastSeen: number; active: boolean; activeDestinations: number; }
+type Rate = [number,number];
+interface LiveRates {state:string; services?:Record<string,Rate>; sites?:Record<string,Rate>; labels?:Record<string,string>; limited?:boolean}
 interface DestinationItem { key: string; service: string; owner?: string; domain?: string; ip?: string; port?: number; protocol?: string; confidence: string; connections: number; firstSeen: number; lastSeen: number; active: boolean; }
 interface ReportEvent { id: number; kind: string; summary: string; details?: string; createdAt: number; }
 interface ReportAnomaly {
@@ -128,6 +132,27 @@ export default function ClientUsageModal({ open, email, initialDays = 1, onClose
   const [activeTab, setActiveTab] = useState('usage');
   const [report, setReport] = useState<ClientInsightReport | null>(null);
   const [loading, setLoading] = useState(false);
+  const queryClient=useQueryClient();
+  const [saving,setSaving]=useState(false);
+  const [query,setQuery]=useState('');
+  const [live,setLive]=useState<LiveRates>();
+  const tracking=report?.destinationTracking;
+  useEffect(()=>{setQuery('')},[email,open]);
+  useEffect(()=>{
+    setLive(undefined);
+    if(!open || !email || !tracking || activeTab!=='destinations') return;
+    let stopped=false, timer=0;
+    async function read(){
+      if(!document.hidden){
+        const r=await HttpUtil.get<LiveRates>('/panel/api/clients/destinationRates/'+encodeURIComponent(email!),undefined,{silent:true});
+        if(stopped)return;
+        setLive(r.success && r.obj ? r.obj : {state:'unavailable'});
+      }else setLive(undefined);
+      timer=window.setTimeout(read,3000);
+    }
+    void read();
+    return ()=>{stopped=true; window.clearTimeout(timer)};
+  },[email,open,tracking,activeTab]);
   const [resettingDestinations, setResettingDestinations] = useState(false);
   const [inboundSpeeds, setInboundSpeeds] = useState<Record<string, InboundSpeed>>({});
 
@@ -372,6 +397,33 @@ export default function ClientUsageModal({ open, email, initialDays = 1, onClose
     </div>
   ) : null;
 
+  const toggleTracking=async (destinationTracking:boolean)=>{
+    if(!email||saving)return;
+    setSaving(true);
+    try{
+      const r=await HttpUtil.post('/panel/api/clients/update/'+encodeURIComponent(email),{destinationTracking},{silent:true,headers:{'Content-Type':'application/json'}});
+      if(!r.success){message.error(r.msg||t('somethingWentWrong'));return}
+      void queryClient.invalidateQueries({queryKey:keys.clients.root()});
+      await load(true);
+    }finally{setSaving(false)}
+  };
+  const total=(r?:Rate)=>r?r[0]+r[1]:0;
+  const speed=(r?:Rate)=>live?.state==='ready' ? <bdi dir="ltr" className="dst-rate">
+    <span>↓ {SizeFormatter.sizeFormat(Math.round(r?.[1]||0))}/s</span>
+    <span>↑ {SizeFormatter.sizeFormat(Math.round(r?.[0]||0))}/s</span>
+  </bdi>:null;
+  const groups=new Map<string,DestinationItem[]>();
+  const seen=new Set<string>();
+  const addSite=(d:DestinationItem)=>{
+    const q=query.trim().toLowerCase();
+    if(q&&![d.service,d.key,d.owner].some(x=>x?.toLowerCase().includes(q)))return;
+    if(!groups.has(d.service))groups.set(d.service,[]);
+    groups.get(d.service)!.push(d);
+  };
+  for(const d of report?.destinations||[]){seen.add(d.key);addSite(d)}
+  for(const [key,service] of Object.entries(live?.labels||{})){
+    if(!seen.has(key))addSite({key,service,domain:key.slice(key.indexOf(':')+1),confidence:'',connections:0,firstSeen:0,lastSeen:0,active:true});
+  }
   const tabItems = report ? [
     { key: 'usage', label: <span><AreaChartOutlined /> {t('pages.clients.usageTab')}</span>, children: usagePanel },
     {
@@ -434,7 +486,8 @@ export default function ClientUsageModal({ open, email, initialDays = 1, onClose
       key: 'destinations', label: <span><GlobalOutlined /> {t('pages.clients.destinationsTab')}</span>, children: (
         <div className="client-destination-panel">
           <div className="client-destination-toolbar">
-            <div className="client-destination-privacy-note">{t('pages.clients.destinationPrivacyNote')}</div>
+            <Tooltip title={t('pages.clients.destinationTrackingDesc')}><label className="dst-toggle"><Switch checked={!!tracking} loading={saving} onChange={toggleTracking}/>{t('pages.clients.destinationTracking')}</label></Tooltip>
+            <Input size="small" allowClear value={query} onChange={e=>setQuery(e.target.value)} placeholder={t('search')} />
             <Popconfirm
               title={t('pages.clients.destinationResetConfirmTitle')}
               description={t('pages.clients.destinationResetConfirmDesc')}
@@ -454,47 +507,29 @@ export default function ClientUsageModal({ open, email, initialDays = 1, onClose
               </Button>
             </Popconfirm>
           </div>
-          {!report.destinationTracking ? (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('pages.clients.destinationTrackingDisabled')} />
-          ) : report.destinations.length === 0 ? (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('pages.clients.destinationTrackingEmpty')} />
-          ) : (
-            <>
-              <div className="client-destination-summary-grid">
-                {report.destinationSummaries.map((item) => (
-                  <div className={`client-destination-summary-card${item.active ? ' is-active' : ''}`} key={item.service}>
-                    <div>
-                      <strong className="client-destination-service-name">
-                        {item.active ? <i className="client-destination-live-dot" aria-label={t('pages.clients.destinationActive')} /> : null}
-                        {item.service || t('pages.clients.destinationServiceOther')}
-                      </strong>
-                      <small>{item.owner || '—'}{item.active ? ` · ${item.activeDestinations} ${t('pages.clients.destinationActiveCount')}` : ''}</small>
-                    </div>
-                    <div><b>{item.connections.toLocaleString()}</b><small>{t('pages.clients.destinationConnections')}</small></div>
-                    <div><b>{item.destinations}</b><small>{t('pages.clients.destinationCount')}</small></div>
-                    <div><small>{t('pages.clients.destinationLastSeen')}</small><span>{dateLabel(item.lastSeen)}</span></div>
+          {tracking && <small className="dst-note">{t('pages.clients.'+(!live||live.state==='warming'?'ratesWarming':live.state!=='ready'?'ratesMissing':live.limited?'ratesLimited':'ratesNote'))}</small>}
+          {!tracking || !groups.size ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t(tracking?'pages.clients.destinationTrackingEmpty':'pages.clients.destinationTrackingDisabled')}/> :
+            <div className="dst-groups">
+            {[...groups].sort(([a],[b])=>total(live?.services?.[b])-total(live?.services?.[a])).map(([name,items])=>{
+              const rate=live?.services?.[name];
+              const last=Math.max(...items.map(d=>d.lastSeen));
+              return <details key={name} className="dst-group">
+                <summary>
+                  <div><strong>{total(rate)>0 && <i className="client-destination-live-dot"/>} {name}</strong>
+                    <small>{items.length} {t('pages.clients.destinationCount')} · {items.reduce((n,d)=>n+d.connections,0)} {t('pages.clients.destinationConnections')}</small>
                   </div>
-                ))}
-              </div>
-              <div className="client-usage-list">
-                {report.destinations.map((item) => (
-                  <div className={`client-usage-list-row client-destination-row${item.active ? ' is-active' : ''}`} key={item.key}>
-                    <div>
-                      <strong className="client-destination-service-name">
-                        {item.active ? <i className="client-destination-live-dot" aria-label={t('pages.clients.destinationActive')} /> : null}
-                        {item.service || t('pages.clients.destinationServiceOther')}
-                      </strong>
-                      <small className="client-usage-mono">{item.domain || item.ip || '—'}{item.port ? `:${item.port}` : ''}</small>
-                    </div>
-                    <div>
-                      <span>{item.active ? <Tag color="green">{t('pages.clients.destinationActive')}</Tag> : null}{item.connections.toLocaleString()} {t('pages.clients.destinationConnections')}</span>
-                      <small>{item.owner || '—'} · {item.confidence === 'domain' ? t('pages.clients.destinationConfidenceDomain') : item.confidence === 'network' ? t('pages.clients.destinationConfidenceNetwork') : t('pages.clients.destinationConfidenceIp')} · {dateLabel(item.lastSeen)}</small>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
+                  <div>{speed(rate)}<small><bdi dir="ltr">{dateLabel(last)}</bdi></small></div>
+                  <span aria-hidden>⌄</span>
+                </summary>
+                {items.sort((a,b)=>total(live?.sites?.[b.key])-total(live?.sites?.[a.key])).map(d=>
+                  <div key={d.key} className="dst-site">
+                    <div><bdi dir="ltr">{d.domain||d.ip}{d.port?':'+d.port:''}</bdi>
+                    <small>{d.protocol?.toUpperCase()} {d.connections||'—'} {t('pages.clients.destinationConnections')} · {d.owner} {d.confidence && t('pages.clients.'+(d.confidence==='domain'?'destinationConfidenceDomain':d.confidence==='network'?'destinationConfidenceNetwork':'destinationConfidenceIp'))}</small></div>
+                    <div>{speed(live?.sites?.[d.key])}<small><bdi dir="ltr">{dateLabel(d.lastSeen)}</bdi></small></div>
+                  </div>)}
+              </details>
+            })}
+            </div>}
         </div>
       ),
     },

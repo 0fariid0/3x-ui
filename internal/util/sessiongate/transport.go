@@ -3,10 +3,12 @@ package sessiongate
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 )
 
 type streamKey struct{}
 type Stream struct {
+	target  atomic.Pointer[target]
 	mu      sync.Mutex
 	closed  bool
 	next    uint64

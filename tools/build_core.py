@@ -44,8 +44,8 @@ try:
  s=s.replace(needle,'meter,releaseMeter:=sessiongate.TrackLocal(user.Email,sessionInbound.Source.Address.String())\n '+needle)
  assert s.count('Counter: c,')==3 and s.count('uplinkCounter, _ = statsManager.GetOrRegisterCounter(name)\n')==1
  for up in ['true','false','false']:
-  s=s.replace('Counter: c,','Counter: countLocal(c,meter,'+up+'),',1)
- s=s.replace('uplinkCounter, _ = statsManager.GetOrRegisterCounter(name)\n','uplinkCounter, _ = statsManager.GetOrRegisterCounter(name)\n if uplinkCounter!=nil {uplinkCounter=countLocal(uplinkCounter,meter,true)}\n')
+  s=s.replace('Counter: c,','Counter: countLocal(ctx,c,meter,'+up+'),',1)
+ s=s.replace('uplinkCounter, _ = statsManager.GetOrRegisterCounter(name)\n','uplinkCounter, _ = statsManager.GetOrRegisterCounter(name)\n if uplinkCounter!=nil {uplinkCounter=countLocal(ctx,uplinkCounter,meter,true)}\n')
  old='''if p.Stats.UserOnline {
 			trackOnlineIP(ctx, d.stats, user.Email, sessionInbound.Source.Address.String())
 		}'''
@@ -58,7 +58,7 @@ try:
  needle='type DefaultDispatcher struct {'
  assert s.count(needle)==1;s=s.replace(needle,needle+'\n SiteProbeDirect func() (outbound.Handler,error)')
  needle='inTag := routingLink.GetInboundTag()'
- assert s.count(needle)==1;s=s.replace(needle,needle+'\n probe := isSiteProbe(ctx,ob.Target)')
+ assert s.count(needle)==1;s=s.replace(needle,needle+'\n probe := isSiteProbe(ctx,ob.Target)\n if !relayMode {if in:=session.InboundFromContext(ctx);in!=nil&&in.User!=nil{sessiongate.BindTarget(ctx,in.User.Email,destination.String())}}')
  needle='errors.LogInfo(ctx, "default route for ", destination)'
  assert s.count(needle)==1;s=s.replace(needle,needle+"""
    if probe && err != common.ErrNoClue {
@@ -120,6 +120,6 @@ try:
  else:
   output=Path(sys.argv[1]).resolve();output.parent.mkdir(parents=True,exist_ok=True)
   shutil.copyfile(src/'LICENSE',output.parent/'LICENSE.xray')
-  (output.parent/'CORE_SOURCE.txt').write_text('Xray core '+version+'\n'+meta['Sum']+'\nSource: https://github.com/XTLS/Xray-core/tree/cb0b20ee851d\nFara modifications: https://github.com/0fariid0/3x-ui/tree/v3.9.51/tools/core-overlay\nShared gate source: https://github.com/0fariid0/3x-ui/tree/v3.9.51/internal/util/sessiongate\n')
-  subprocess.run([go,'build','-buildvcs=false','-trimpath','-ldflags=-s -w -X github.com/xtls/xray-core/core.build=Fara-3.9.51','-o',str(output),'./main'],cwd=src,env=env,check=True)
+  (output.parent/'CORE_SOURCE.txt').write_text('Xray core '+version+'\n'+meta['Sum']+'\nSource: https://github.com/XTLS/Xray-core/tree/cb0b20ee851d\nFara modifications: https://github.com/0fariid0/3x-ui/tree/v3.9.52/tools/core-overlay\nShared gate source: https://github.com/0fariid0/3x-ui/tree/v3.9.52/internal/util/sessiongate\n')
+  subprocess.run([go,'build','-buildvcs=false','-trimpath','-ldflags=-s -w -X github.com/xtls/xray-core/core.build=Fara-3.9.52','-o',str(output),'./main'],cwd=src,env=env,check=True)
 finally:shutil.rmtree(work)

@@ -77,6 +77,15 @@ func (a *ClientController) initRouter(g *gin.RouterGroup) {
 	g.GET("/subscriptionApps/:email", a.getSubscriptionApps)
 	g.GET("/subscriptionLinkOptions/:email", a.getSubscriptionLinkOptions)
 	g.GET("/report/:email", a.getReport)
+	g.GET("/destinationRates/:email", func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		rec, err := a.clientService.GetRecordByEmail(nil, c.Param("email"))
+		if err != nil || rec == nil || !rec.DestinationTracking {
+			jsonObj(c, gin.H{"state": "off"}, nil)
+			return
+		}
+		jsonObj(c, service.DestinationRates(c.Request.Context(), rec.Email), nil)
+	})
 	g.GET("/usageAlerts", a.getUsageAlerts)
 
 	g.POST("/trash/usage", a.trashUsage)

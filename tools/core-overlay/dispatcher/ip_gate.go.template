@@ -162,17 +162,20 @@ func trackClientIP(ctx context.Context, sm *stats.Instance, email, ip string, li
 
 type localCounter struct {
 	stats.Counter
-	meter *sessiongate.LocalMeter
+	stream *sessiongate.Stream
+ meter *sessiongate.LocalMeter
 	up    bool
 }
 
 func (c *localCounter) Add(n int64) int64 {
-	c.meter.AddBytes(c.up, n)
+	c.stream.AddTarget(c.up,n)
+ if c.meter!=nil {c.meter.AddBytes(c.up,n)}
 	return c.Counter.Add(n)
 }
-func countLocal(c stats.Counter, m *sessiongate.LocalMeter, up bool) stats.Counter {
-	if m == nil {
+func countLocal(ctx context.Context,c stats.Counter, m *sessiongate.LocalMeter, up bool) stats.Counter {
+	stream:=sessiongate.StreamOf(ctx)
+ if m == nil && stream==nil {
 		return c
 	}
-	return &localCounter{c, m, up}
+	return &localCounter{c,stream, m, up}
 }

@@ -132,6 +132,25 @@ func runFaraGateE2E(t *testing.T, network string, relay bool) {
 			t.Fatalf("initial stream %d: %v", i, e)
 		}
 	}
+	if !relay && network == "tcp" {
+		sample := func() map[string]any {
+			r, err := api.ClientIPControl(context.Background(), "target-rates", "account-a", "", 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return r
+		}
+		sample()
+		if err := exchange(streams[0]); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(2100 * time.Millisecond)
+		rows, _ := sample()["rows"].(map[string]any)
+		pair, _ := rows["tcp:"+echo.Addr().String()].([]any)
+		if len(pair) != 2 || pair[0].(float64) <= 0 || pair[1].(float64) <= 0 {
+			t.Fatalf("missing destination rates: %v", rows)
+		}
+	}
 	if relay {
 		deadline := time.Now().Add(3 * time.Second)
 		for {
